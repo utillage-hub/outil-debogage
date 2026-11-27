@@ -40,14 +40,14 @@ function chargerInterface() {
   ["barre", "pied", "masques"].forEach(k => IF.outils[k] = IF.outils[k].filter(o => OUTILS_ORDRE.includes(o)));
 }
 function sauverInterface() { try { localStorage.setItem("debogage:interface", JSON.stringify(IF)); } catch (e) {} appliquerInterface(); }
-const UI = { verifPile: [], verifForce: null, vue: "note", ouverts: new Set(), edition: null, verif: false, saut: new Set(), refs: new Map(), via: "texte", fermeT: 0 };
+const UI = { onglet: "notes", sel: null, histoFiltre: "tout", histoOuverts: new Set(), verifPile: [], verifForce: null, vue: "note", ouverts: new Set(), edition: null, verif: false, saut: new Set(), refs: new Map(), via: "texte", fermeT: 0 };
 const q = s => RACINE.querySelector(s);
 const estLarge = () => innerWidth >= 720;
 
 function construireUI() {
   HOTE = document.createElement("div");
   HOTE.setAttribute("data-outil-debogage", VERSION_OUTIL);
-  HOTE.style.cssText = "position:fixed;inset:0;z-index:2147483000;pointer-events:none;display:block;";
+  HOTE.style.cssText = "position:fixed;top:0;right:0;bottom:0;left:0;z-index:2147483000;pointer-events:none;display:block;";
   RACINE = HOTE.attachShadow({ mode: "open" });
   RACINE.innerHTML = `<style>${CSS_OUTIL}</style><div class="r">
     <button type="button" class="bulle" id="bulle" hidden aria-label="Outil de débogage : toucher pour noter, appui long pour dicter">${ICO.bulle}<i class="compte" data-masquable="compteur"></i><b class="etat"></b></button>
@@ -79,12 +79,38 @@ function construireUI() {
     </section>
     <div class="menu3" id="menu3" hidden role="menu"></div>
     <div class="calque" id="calque" hidden></div>
+    <input type="file" id="fichierImport" accept=".json,.zip,application/json,application/zip" hidden>
     <div class="toast" id="toast" hidden role="status" aria-live="polite"><span></span><button type="button" hidden></button></div>
   </div>`;
   document.documentElement.appendChild(HOTE);
   // si l'appli remplace le contenu de la page, on se remet en place
   new MutationObserver(() => { if (!HOTE.isConnected) document.documentElement.appendChild(HOTE); }).observe(document.documentElement, { childList: true });
   brancherBulle(); brancherPanneau(); brancherListe(); brancherPerso(); appliquerInterface();
+  q("#fichierImport").addEventListener("change", async e => { const f = e.target.files[0]; e.target.value = ""; if (f) await importerPaquet(f); });
+  compatAnciensNavigateurs();
+}
+
+/* ---------- Anciens navigateurs (WebView Android < 84) : « gap » ignoré en flexbox ----------
+   On relit les feuilles de style de l'outil et on remplace ces écarts par des marges. */
+function compatAnciensNavigateurs() {
+  try {
+    const t = document.createElement("div");
+    t.style.cssText = "display:flex;gap:12px;position:absolute;visibility:hidden";
+    t.appendChild(document.createElement("i")); t.appendChild(document.createElement("i"));
+    document.body.appendChild(t); const ok = t.offsetWidth >= 12 || t.scrollWidth >= 12; t.remove();
+    if (ok) return;
+    const demi = v => { const m = /^(-?[0-9.]+)([a-z%]*)$/.exec(String(v || "").trim()); return m ? (parseFloat(m[1]) / 2) + (m[2] || "px") : "0px"; };
+    const sortie = [];
+    const collecte = liste => { for (const r of liste) {
+      if (r.cssRules && !r.selectorText) { const sous = []; const avant = sortie.length; collecte(r.cssRules); if (r.media && sortie.length > avant) { const x = sortie.splice(avant); sortie.push("@media " + r.media.mediaText + "{" + x.join("") + "}"); } continue; }
+      if (!r.style || !r.selectorText || (r.style.display || "").indexOf("flex") < 0) continue;
+      let rg = r.style.rowGap || "", cg = r.style.columnGap || ""; const g = r.style.gap || "";
+      if (g) { const p = g.split(/\s+/); rg = p[0]; cg = p[1] || p[0]; }
+      if (rg || cg) sortie.push(r.selectorText.split(",").map(x => x.trim() + ">*").join(",") + "{margin:" + demi(rg || cg) + " " + demi(cg || rg) + "}");
+    } };
+    for (const f of RACINE.styleSheets) { try { collecte(f.cssRules); } catch (e) {} }
+    if (sortie.length) { const st = document.createElement("style"); st.textContent = sortie.join("\n"); RACINE.appendChild(st); }
+  } catch (e) {}
 }
 
 /* ---------- Message en bas de l'écran, avec action facultative (Annuler…) ---------- */
@@ -111,6 +137,7 @@ function brancherBulle() {
   const xy = local.lire("bulleXY", null);
   const placer = (x, y) => { const t = b.offsetWidth || 56; b.style.left = borne(x, 4, innerWidth - t - 4) + "px"; b.style.top = borne(y, 4, innerHeight - t - 4) + "px"; b.style.right = "auto"; };
   if (xy) placer(xy.x, xy.y);
+  else requestAnimationFrame(() => { if (!b.style.left && b.offsetWidth) placer(innerWidth - b.offsetWidth - 12, Math.round(innerHeight * 0.58)); });
   addEventListener("resize", () => { if (b.style.left) placer(parseFloat(b.style.left), parseFloat(b.style.top)); });
   let g = null;
   const surVague = (x, y) => estChaud(IF.fermeture, x, y);
@@ -130,18 +157,22 @@ function brancherBulle() {
     vague.classList.toggle("pres", p > 0); vague.style.setProperty("--p", String(p));
     vague.classList.toggle("chaud", surVague(e.clientX, e.clientY));
   });
+  // toucher = ouvrir / fermer. Géré au relâcher ; le « click » sert de filet si le relâcher
+  // n'arrive pas (certains WebView Android annulent le geste) : ainsi la bulle s'ouvre toujours.
+  let dernierTap = 0;
+  const basculerPanneau = () => { dernierTap = Date.now(); if (q("#pnl").hidden) ouvrirPanneau("note"); else fermerPanneau(); };
   const fin = e => {
     if (!g) return; const s = g; g = null; clearTimeout(s.timer);
     b.classList.remove("glisse"); vague.hidden = true; vague.classList.remove("pres", "chaud");
-    if (s.long) return;
-    if (!s.bouge) { if (q("#pnl").hidden) ouvrirPanneau("note"); else fermerPanneau(); return; }
+    if (s.long) { dernierTap = Date.now(); return; }
+    if (!s.bouge) { if (e.type !== "pointercancel") basculerPanneau(); return; }
     if (surVague(e.clientX, e.clientY)) {
       b.style.left = b.style.top = b.style.right = ""; local.ecrire("bulleXY", null); fermerPanneau(); afficherBulle(false);
       toast("Bulle masquée.", { libelle: "Annuler", faire: () => afficherBulle(true) });
     } else local.ecrire("bulleXY", { x: parseFloat(b.style.left), y: parseFloat(b.style.top) });
   };
   b.addEventListener("pointerup", fin); b.addEventListener("pointercancel", fin);
-  b.addEventListener("click", e => e.preventDefault());
+  b.addEventListener("click", e => { e.preventDefault(); if (Date.now() - dernierTap > 600) basculerPanneau(); });
   b.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (q("#pnl").hidden) ouvrirPanneau("note"); else fermerPanneau(); } });
 }
 
@@ -261,6 +292,8 @@ function noteLi(n) {
   if ((n.rouvertes || []).length) tags.push(`<span class="tag re">↺ rouverte${n.rouvertes.length > 1 ? " ×" + n.rouvertes.length : ""}</span>`);
   if (n.via === "voix") tags.push(`<span title="Dictée">🎤</span>`);
   if (n.version && n.version !== CFG.version) tags.push(`<span class="mono">v${esc(n.version)}</span>`);
+  if (dejaCopiee(n)) { const c = copiesDe(n), d = c[c.length - 1]; tags.push(`<span class="tag cp" title="Copiée pour Claude ${c.length} fois">⧉ copiée ${esc(fmtQuand(d.at))}${c.length > 1 ? " ×" + c.length : ""}</span>`); }
+  else if (dejaExportee(n)) tags.push(`<span class="tag cp" title="Partie dans un export ZIP ou vers le tableau de bord">⬇ exportée</span>`);
   const caps = (n.pieces || []).filter(p => p.type === "capture" && p.image);
   caps.forEach(p => UI.refs.set(p.image.cle, p.image));
   const autres = (n.pieces || []).filter(p => p.type !== "capture");
@@ -268,7 +301,8 @@ function noteLi(n) {
   const corps = edit
     ? `<div class="edition"><textarea data-edit rows="5" aria-label="Modifier la note">${esc(n.texte)}</textarea><div class="pied"><button type="button" class="btn" data-a="annulerEdit">Annuler</button><button type="button" class="btn prim" data-a="sauverEdit">Enregistrer</button></div></div>`
     : `<div class="txt">${esc(n.texte)}</div>`;
-  return `<li class="note${n.valide ? " val" : ""}${edit ? " en-edition" : ""}" data-u="${esc(n.uid)}">
+  const coche = UI.sel ? `<span class="coche${UI.sel.has(n.uid) ? " on" : ""}" role="checkbox" aria-checked="${UI.sel.has(n.uid)}" aria-label="Sélectionner la note">✓</span>` : "";
+  return `<li class="note${n.valide ? " val" : ""}${edit ? " en-edition" : ""}${UI.sel && UI.sel.has(n.uid) ? " choisie" : ""}" data-u="${esc(n.uid)}">${coche}
     <div class="meta"><b class="quand">${esc(fmtQuand(n.at))}</b><span>·</span><span>${esc(n.ecran || "")}</span>${tags.join("")}</div>
     ${corps}${edit ? "" : mini}
     ${edit ? "" : `<button type="button" class="ic act" data-a="menu" aria-label="Options de la note" aria-haspopup="menu">${ICO.points}</button>`}
@@ -301,26 +335,103 @@ function rendreListe() {
   const v = q("#v-liste"), todo = aTraiter().length, total = ST.notes.length, f = PREFS.filtre;
   if (UI.verif) return rendreVerif(v);
   const st = v.scrollTop;
-  const filtres = [["todo", "À traiter", todo], ["ok", "Corrigées", total - todo], ["all", "Toutes", total]]
+  const onglets = `<div class="segment large haut-liste" role="tablist" aria-label="Notes ou historique">
+    <button type="button" role="tab" data-o="notes" aria-checked="${UI.onglet === "notes"}">Notes</button>
+    <button type="button" role="tab" data-o="historique" aria-checked="${UI.onglet === "historique"}">Historique${HI.evts.length ? " (" + HI.evts.length + ")" : ""}</button></div>`;
+  if (UI.onglet === "historique") { v.innerHTML = onglets + rendreHistorique(); v.scrollTop = st; return; }
+  const nonCopiees = ST.notes.filter(n => !n.valide && !dejaCopiee(n)).length;
+  const filtres = [["todo", "À traiter", todo], ["nouv", "Non copiées", nonCopiees], ["ok", "Corrigées", total - todo], ["all", "Toutes", total]]
     .map(([k, t, n]) => `<button type="button" class="puce" data-f="${k}" aria-pressed="${f === k}">${t} (${n})</button>`).join("");
-  const liste = ST.notes.filter(n => f === "all" || (f === "todo" ? !n.valide : !!n.valide));
+  const liste = ST.notes.filter(n => f === "all" || (f === "todo" ? !n.valide : f === "nouv" ? !n.valide && !dejaCopiee(n) : !!n.valide));
   const vide = !total ? `<li class="vide"><b>Aucune note pour l'instant</b>Touche la bulle en naviguant pour noter ce qui ne va pas.</li>`
-    : !liste.length ? `<li class="vide"><b>${f === "todo" ? "Tout est corrigé 🎉" : "Rien ici"}</b>${f === "todo" ? "Aucune note à traiter." : ""}</li>` : "";
-  v.innerHTML = `<div class="filtres">${filtres}</div>
-    <small data-masquable="aide-liste">Touche une note pour voir le détail · appui long puis glisser pour changer sa priorité · appui long sans bouger pour la modifier · ⋯ pour plus d'actions.</small>
-    <ul class="liste">${liste.map(noteLi).join("") || vide}</ul>
-    ${todo ? `<div class="barre-fixe" data-masquable="verifier"><button type="button" class="btn prim large" data-a="verifier">▶ Vérifier une par une · ${todo} à traiter</button></div>` : ""}`;
+    : !liste.length ? `<li class="vide"><b>${f === "todo" ? "Tout est corrigé 🎉" : f === "nouv" ? "Tout a déjà été copié" : "Rien ici"}</b>${f === "todo" ? "Aucune note à traiter." : ""}</li>` : "";
+  const sel = UI.sel, k = sel ? sel.size : 0;
+  const bas = sel
+    ? `<div class="barre-fixe sel-barre">
+        <div class="sel-haut"><b>${k} sélectionnée${k > 1 ? "s" : ""}</b><button type="button" class="btn petit" data-a="sel-tout">Tout</button><button type="button" class="btn petit" data-a="sel-nouv">Non copiées</button><button type="button" class="btn petit" data-a="sel-aucune">Aucune</button></div>
+        <button type="button" class="btn prim large" data-a="sel-copier"${k ? "" : " disabled"}>Copier pour Claude (${k})</button>
+        <div class="grille3"><button type="button" class="btn" data-a="sel-zip"${k ? "" : " disabled"}>⬇ ZIP</button><button type="button" class="btn" data-a="sel-json"${k ? "" : " disabled"}>⬇ Tableau de bord</button><button type="button" class="btn" data-a="sel-fin">Terminer</button></div>
+      </div>`
+    : todo ? `<div class="barre-fixe" data-masquable="verifier"><button type="button" class="btn prim large" data-a="verifier">▶ Vérifier une par une · ${todo} à traiter</button></div>` : "";
+  v.innerHTML = `${onglets}<div class="filtres">${filtres}${total && !sel ? `<button type="button" class="btn petit" data-a="sel-debut">☑ Sélectionner</button>` : ""}</div>
+    ${sel ? `<small>Touche les notes à copier ou à exporter.</small>` : `<small data-masquable="aide-liste">Touche une note pour voir le détail · appui long puis glisser pour changer sa priorité · appui long sans bouger pour la modifier · ⋯ pour plus d'actions.</small>`}
+    <ul class="liste${sel ? " en-selection" : ""}">${liste.map(noteLi).join("") || vide}</ul>
+    ${bas}`;
   v.scrollTop = st; chargerImages(v);
   const ta = v.querySelector("textarea[data-edit]"); if (ta && !ta.dataset.f) { ta.dataset.f = 1; ajusterHauteur(ta); ta.focus({ preventScroll: true }); ta.setSelectionRange(ta.value.length, ta.value.length); ta.addEventListener("input", () => ajusterHauteur(ta)); ta.closest(".note").scrollIntoView({ block: "nearest" }); }
 }
+
+/* ---------- Historique ---------- */
+const HISTO_TYPES = {
+  copie: ["⧉", "Copie pour Claude"], export: ["⬇", "Export"], validation: ["✓", "Marquée corrigée"],
+  reouverture: ["↺", "Rouverte"], annulation: ["↶", "Correction annulée"], import: ["⬆", "Import"]
+};
+const histoFamille = e => e.type === "copie" ? "copies" : e.type === "export" || e.type === "import" ? "echanges" : "validations";
+function libelleEvt(e) {
+  if (e.type === "copie") return "Copie pour Claude · " + e.nb + " note" + (e.nb > 1 ? "s" : "") + (e.mode === "nouvelles" ? " (non copiées)" : e.mode === "selection" ? " (sélection)" : e.mode === "une" ? "" : "");
+  if (e.type === "export") return "Export " + (e.format === "zip" ? "ZIP" : "pour le tableau de bord") + " · " + e.nb + " note" + (e.nb > 1 ? "s" : "");
+  if (e.type === "import") return "Import " + (e.source === "tableau" ? "depuis le tableau de bord" : "") + " · " + (e.ajoutees || 0) + " ajoutée(s), " + (e.majs || 0) + " mise(s) à jour";
+  if (e.type === "validation") return "Corrigée" + (e.corrigeeEn ? " en v" + e.corrigeeEn : "") + " : " + (e.titres && e.titres[0] || "");
+  if (e.type === "reouverture") return "Rouverte : " + (e.titres && e.titres[0] || "");
+  if (e.type === "annulation") return "Correction annulée : " + (e.titres && e.titres[0] || "");
+  return e.type;
+}
+function jourDe(at) {
+  const d = new Date(at), auj = new Date(); const hier = new Date(); hier.setDate(auj.getDate() - 1);
+  if (d.toDateString() === auj.toDateString()) return "Aujourd'hui";
+  if (d.toDateString() === hier.toDateString()) return "Hier";
+  return d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+}
+function rendreHistorique() {
+  const f = UI.histoFiltre, compte = k => HI.evts.filter(e => k === "tout" || histoFamille(e) === k).length;
+  const chips = [["tout", "Tout"], ["copies", "Copies"], ["validations", "Validations"], ["echanges", "Exports et imports"]]
+    .map(([k, t]) => `<button type="button" class="puce" data-hf="${k}" aria-pressed="${f === k}">${t} (${compte(k)})</button>`).join("");
+  const evts = HI.evts.filter(e => f === "tout" || histoFamille(e) === f);
+  if (!evts.length) return `<div class="filtres">${chips}</div><div class="vide"><b>Rien dans l'historique</b>Les copies pour Claude, les exports et les validations s'inscrivent ici.</div>`;
+  let jour = "", h = "";
+  for (const e of evts.slice(0, 300)) {
+    const j = jourDe(e.at); if (j !== jour) { jour = j; h += `<li class="histo-jour">${esc(j)}</li>`; }
+    const [ico] = HISTO_TYPES[e.type] || ["•"], ouvert = UI.histoOuverts.has(e.id), lot = e.type === "copie" || e.type === "export";
+    const detail = ouvert ? `<div class="det">${(e.uids || []).map((u, i) => { const n = ST.notes.find(x => x.uid === u); return `<div class="histo-note">${n ? (n.valide ? '<span class="tag ok">✓</span>' : '<span class="tag">●</span>') : '<span class="tag">supprimée</span>'} ${esc(n ? titreNote(n) : (e.titres && e.titres[i]) || "")}</div>`; }).join("")}
+        ${lot && (e.uids || []).some(u => ST.notes.find(x => x.uid === u)) ? `<div class="pied"><button type="button" class="btn petit" data-he="selection" data-id="${esc(e.id)}">Sélectionner ces notes</button><button type="button" class="btn petit prim" data-he="recopier" data-id="${esc(e.id)}">Recopier ce lot</button></div>` : ""}</div>` : "";
+    h += `<li class="evt evt-${esc(e.type)}" data-id="${esc(e.id)}"><span class="evt-ico" aria-hidden="true">${ico}</span>
+      <span class="evt-t"><b class="quand">${esc(new Date(e.at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }))}</b> ${esc(libelleEvt(e))}${e.version ? ` <span class="mono doux">v${esc(e.version)}</span>` : ""}${e.source === "tableau" && e.type !== "import" ? ' <span class="tag">tableau de bord</span>' : ""}</span>
+      ${detail}</li>`;
+  }
+  return `<div class="filtres">${chips}</div><small>Touche une ligne pour voir les notes concernées.</small><ul class="liste histo">${h}</ul>`;
+}
+
 function noteDe(el) { const li = el.closest("[data-u]"); return li ? ST.notes.find(n => n.uid === li.dataset.u) : null; }
 function brancherListe() {
   const v = q("#v-liste"), m3 = q("#menu3");
   v.addEventListener("click", async e => {
     const f = e.target.closest("[data-f]"); if (f) { PREFS.filtre = f.dataset.f; local.ecrire("prefs", PREFS); return rendreListe(); }
+    const o = e.target.closest("[data-o]"); if (o) { UI.onglet = o.dataset.o; UI.sel = null; v.scrollTop = 0; return rendreListe(); }
+    const hf = e.target.closest("[data-hf]"); if (hf) { UI.histoFiltre = hf.dataset.hf; return rendreListe(); }
+    const he = e.target.closest("[data-he]");
+    if (he) {
+      const ev = HI.evts.find(x => x.id === he.dataset.id); if (!ev) return;
+      const notes = (ev.uids || []).map(u => ST.notes.find(x => x.uid === u)).filter(Boolean);
+      if (he.dataset.he === "selection") { UI.onglet = "notes"; PREFS.filtre = "all"; UI.sel = new Set(notes.map(n => n.uid)); return rendreListe(); }
+      if (he.dataset.he === "recopier") { const ok = await copier(promptClaude(notes)); if (ok) await enregistrerTransmission(notes, "copie", { mode: "lot" }); toast(ok ? notes.length + " note(s) recopiée(s)." : "Copie impossible ici."); return rendreListe(); }
+    }
+    const evt = e.target.closest(".evt"); if (evt && !e.target.closest("button")) { const id = evt.dataset.id; UI.histoOuverts.has(id) ? UI.histoOuverts.delete(id) : UI.histoOuverts.add(id); return rendreListe(); }
     const a = e.target.closest("[data-a]");
     if (a) {
       const k = a.dataset.a, n = noteDe(a);
+      if (k === "sel-debut") { UI.sel = new Set(); UI.ouverts.clear(); return rendreListe(); }
+      if (k === "sel-fin") { UI.sel = null; return rendreListe(); }
+      if (k === "sel-tout" || k === "sel-nouv" || k === "sel-aucune") {
+        const vis = ST.notes.filter(n => PREFS.filtre === "all" || (PREFS.filtre === "todo" ? !n.valide : PREFS.filtre === "nouv" ? !n.valide && !dejaCopiee(n) : !!n.valide));
+        UI.sel = new Set(k === "sel-aucune" ? [] : (k === "sel-tout" ? vis : ST.notes.filter(n => !n.valide && !dejaCopiee(n))).map(n => n.uid));
+        return rendreListe();
+      }
+      if (k === "sel-copier" || k === "sel-zip" || k === "sel-json") {
+        const notes = ST.notes.filter(n => UI.sel && UI.sel.has(n.uid)); if (!notes.length) return;
+        if (k === "sel-copier") { const ok = await copier(promptClaude(notes)); if (ok) await enregistrerTransmission(notes, "copie", { mode: "selection" }); toast(ok ? notes.length + " note(s) copiée(s), prêtes à coller dans Claude." : "Copie impossible ici."); }
+        else { a.disabled = true; try { await (k === "sel-zip" ? exporterZip(notes) : exporterJson(notes)); } finally { a.disabled = false; } }
+        UI.sel = null; return rendreListe();
+      }
       if (k === "verifier") { UI.verif = true; UI.saut.clear(); UI.verifPile = []; UI.verifForce = null; return rendreListe(); }
       if (k === "menu" && n) return ouvrirMenu3(a, n);
       if (k === "annulerEdit") { UI.edition = null; return rendreListe(); }
@@ -330,6 +441,7 @@ function brancherListe() {
     }
     if (e.target.closest("textarea,button,a")) return;
     const n = noteDe(e.target); if (!n || UI.edition) return;
+    if (UI.sel) { UI.sel.has(n.uid) ? UI.sel.delete(n.uid) : UI.sel.add(n.uid); return rendreListe(); }
     UI.ouverts.has(n.uid) ? UI.ouverts.delete(n.uid) : UI.ouverts.add(n.uid); rendreListe();
   });
   // appui long : glisser pour changer la priorité, ou relâcher sans bouger pour modifier
@@ -337,7 +449,7 @@ function brancherListe() {
   const bloqueDefil = e => { if (lp && lp.actif) e.preventDefault(); };
   v.addEventListener("touchmove", bloqueDefil, { passive: false });
   v.addEventListener("pointerdown", e => {
-    const li = e.target.closest(".note"); if (!li || e.button > 0 || e.target.closest("button,textarea") || UI.edition || UI.verif) return;
+    const li = e.target.closest(".note"); if (!li || e.button > 0 || e.target.closest("button,textarea") || UI.edition || UI.verif || UI.sel) return;
     lp = { li, x: e.clientX, y: e.clientY, actif: false, bouge: false, pid: e.pointerId };
     lp.t = setTimeout(() => {
       if (!lp) return; lp.actif = true; UI.priseNote = true;
@@ -381,9 +493,9 @@ function brancherListe() {
     m3.hidden = true;
     if (k === "modifier") { UI.edition = n.uid; rendreListe(); }
     else if (k === "dupliquer") { const c = await creerNote(n.texte, "copie", JSON.parse(JSON.stringify(n.pieces || []))); if (c) { c.ecran = n.ecran; c.copieDe = n.uid; await noteModifier(c, { ecran: n.ecran, copieDe: n.uid }); UI.edition = c.uid; PREFS.filtre = "todo"; rendreListe(); } }
-    else if (k === "valider") { await validerNote(n); toast("Note marquée corrigée" + (CFG.version ? " en v" + CFG.version : "") + ".", { libelle: "Annuler", faire: () => noteModifier(n, { valide: null, corrigeeEn: "" }) }); }
+    else if (k === "valider") { await validerNote(n); toast("Note marquée corrigée" + (CFG.version ? " en v" + CFG.version : "") + ".", { libelle: "Annuler", faire: () => annulerValidation(n) }); }
     else if (k === "rouvrir") { await rouvrirNote(n); toast("Note rouverte : le problème est revenu."); }
-    else if (k === "copier") { const ok = await copier(promptClaude([n])); toast(ok ? "Note copiée, prête à coller dans Claude." : "Copie impossible ici."); }
+    else if (k === "copier") { const ok = await copier(promptClaude([n])); if (ok) await enregistrerTransmission([n], "copie", { mode: "une" }); toast(ok ? "Note copiée, prête à coller dans Claude." : "Copie impossible ici."); }
     else if (k === "suppr") {
       const sauve = JSON.parse(JSON.stringify(n)); await noteSupprimer(n);
       toast("Note supprimée.", { libelle: "Annuler", faire: async () => { delete sauve.id; await noteAjouter(sauve); } });
@@ -435,8 +547,8 @@ function rendreVerif(v) {
 async function actionVerif(k) {
   const n = ST.notes.find(x => x.uid === q("#v-liste").dataset.u);
   const suivante = () => { if (n) UI.verifPile.push(n.uid); UI.verifForce = null; };
-  if (k === "ok" && n) { await validerNote(n); suivante(); toast("Corrigée" + (CFG.version ? " en v" + CFG.version : "") + ".", { libelle: "Annuler", faire: () => noteModifier(n, { valide: null, corrigeeEn: "" }) }); }
-  else if (k === "nonok" && n) { await noteModifier(n, { valide: null, corrigeeEn: "" }); }
+  if (k === "ok" && n) { await validerNote(n); suivante(); toast("Corrigée" + (CFG.version ? " en v" + CFG.version : "") + ".", { libelle: "Annuler", faire: () => annulerValidation(n) }); }
+  else if (k === "nonok" && n) { await annulerValidation(n); }
   else if (k === "plustard" && n) { UI.saut.add(n.uid); suivante(); }
   else if (k === "precedente" && UI.verifPile.length) { const u = UI.verifPile.pop(); UI.saut.delete(u); UI.verifForce = u; }
   else if (k === "modifier" && n) { UI.verif = false; UI.edition = n.uid; PREFS.filtre = "all"; }
@@ -458,13 +570,18 @@ function rendreReglages() {
   const ok = ST.notes.length - todo;
   v.innerHTML = `${blocVersion()}
     <div class="sec"><h3>Transmettre à Claude</h3>
-      <button type="button" class="btn prim" data-r="copier"${todo ? "" : " disabled"}>${todo > 1 ? "Copier les " + todo + " notes à traiter" : "Copier la note à traiter"}</button>
+      ${(nc => nc && nc < todo ? `<button type="button" class="btn prim" data-r="copierNouv">Copier les ${nc} non copiée${nc > 1 ? "s" : ""}</button>` : "")(aTraiter().filter(n => !dejaCopiee(n)).length)}
+      <button type="button" class="btn${aTraiter().some(dejaCopiee) && aTraiter().some(n => !dejaCopiee(n)) ? "" : " prim"}" data-r="copier"${todo ? "" : " disabled"}>${todo > 1 ? "Copier les " + todo + " notes à traiter" : "Copier la note à traiter"}</button>
       <div class="grille2">
         <button type="button" class="btn" data-r="zip"${ST.notes.length ? "" : " disabled"}>⬇ ZIP avec captures</button>
         <button type="button" class="btn" data-r="json"${ST.notes.length ? "" : " disabled"}>⬇ Pour le tableau de bord</button>
       </div>
       ${CFG.partager ? `<button type="button" class="btn" data-r="partager"${todo ? "" : " disabled"}>Partager (WhatsApp, mail…)</button>` : ""}
       <small data-masquable="aide-export">Le texte copié est rangé par écran, avec les consignes de chaque zone, les éléments repérés et les erreurs. Le ZIP ajoute les captures.</small>
+    </div>
+    <div class="sec"><h3>Tableau de bord général</h3>
+      <small>« Pour le tableau de bord » emporte les notes, leurs captures et l'historique des copies et validations. Ce qui est corrigé ou rouvert dans le tableau de bord revient ici avec « Importer le retour ».</small>
+      <button type="button" class="btn" data-r="importer">⬆ Importer le retour du tableau de bord</button>
     </div>
     <div class="sec"><h3>Prise de notes</h3>
       <div class="ligne"><span><b>Écoute continue</b><small>Parle en naviguant : chaque phrase devient une note, avec l'écran en cours.</small></span><button type="button" class="bascule" role="switch" aria-label="Écoute continue" aria-checked="${DICT.mode === "ecoute"}" data-r="ecoute"></button></div>
@@ -482,7 +599,9 @@ function rendreReglages() {
     Outil de débogage v${VERSION_OUTIL}${estLarge() ? " · Ctrl+Maj+D ouvrir · Ctrl+Entrée enregistrer · Échap fermer" : ""}</p>`;
   v.onclick = async e => {
     const b = e.target.closest("[data-r]"); if (!b) return; const k = b.dataset.r;
-    if (k === "copier") { const ok2 = await copier(promptClaude(aTraiter())); toast(ok2 ? todo + " note(s) copiée(s), prêtes à coller dans Claude." : "Copie impossible ici."); }
+    if (k === "copierNouv") { const ns = aTraiter().filter(n => !dejaCopiee(n)); const ok3 = await copier(promptClaude(ns)); if (ok3) await enregistrerTransmission(ns, "copie", { mode: "nouvelles" }); toast(ok3 ? ns.length + " note(s) copiée(s), prêtes à coller dans Claude." : "Copie impossible ici."); rendreReglages(); }
+    else if (k === "importer") { q("#fichierImport").click(); }
+    else if (k === "copier") { const ok2 = await copier(promptClaude(aTraiter())); if (ok2) await enregistrerTransmission(aTraiter(), "copie", { mode: "a-traiter" }); rendreReglages(); toast(ok2 ? todo + " note(s) copiée(s), prêtes à coller dans Claude." : "Copie impossible ici."); }
     else if (k === "zip") { b.disabled = true; try { await exporterZip(); } finally { b.disabled = false; } }
     else if (k === "json") { b.disabled = true; try { await exporterJson(); } finally { b.disabled = false; } }
     else if (k === "partager") { try { await CFG.partager("notes_debogage_" + (CFG.projet || "projet") + ".txt", promptClaude(aTraiter())); } catch (er) { toast("Partage impossible."); } }

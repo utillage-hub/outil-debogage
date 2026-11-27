@@ -18,7 +18,8 @@ Une seule brique réutilisable, à inclure dans chaque projet.
 | **Mesure** | Règle en pixels, écart et alignement entre deux éléments, pipette (couleurs + contraste WCAG), grille de 4 à 24 px. |
 | **Contexte automatique** | Erreurs JavaScript des 10 dernières minutes, 12 dernières actions et écrans, appareil (taille, orientation, thème, navigateur), état de l'appli. |
 | **Suivi** | À traiter / Corrigées / Toutes, notes réordonnables par appui long (la priorité est reprise dans l'export), vérification une par une avec « ‹ Précédente », **version de correction** (« corrigée en v2.19 »), réouverture si le problème revient, annulation après suppression. |
-| **Export** | Texte « prêt pour Claude » (copié en un geste), ZIP avec captures, JSON pour le tableau de bord. |
+| **Export** | Texte « prêt pour Claude » (copié en un geste), ZIP avec captures, JSON pour le tableau de bord. Sélection des notes à copier ; chaque note retient ses copies ; « Copier les non copiées ». |
+| **Historique** | Copies, exports, validations, réouvertures et imports, par jour, avec « Recopier ce lot ». Repris dans le tableau de bord, qui renvoie ses corrections à l'appli (« Retour pour l'appli » → « Importer le retour »). |
 | **Interface** | Onglet dédié : apparence de la zone qui ferme la bulle (vague, bande, cible, coin ou désactivée), avec aperçus animés ; façons de fermer la fenêtre ; place de chaque outil ; éléments masqués ; taille de la bulle ; couleurs. |
 | **Fenêtres d'outils** | Barres et panneaux de Capture, Élément, Texte et Mesure se déplacent (poignée ⠿ ou fond) et retiennent leur place. |
 | **Outils déplaçables** | Appui long sur une icône puis glisser : dans la barre, à côté d'« Enregistrer la note », ou sur « masquer ». Clic droit (ou appui long sans bouger) : menu pour la déplacer ou la masquer. Les éléments masqués se retrouvent dans l'onglet Interface. |
@@ -93,12 +94,13 @@ Sur ordinateur : **Ctrl + Maj + D** ouvre ou ferme l'outil, **Ctrl + Entrée** e
 | `telecharger` | — | `(nomFichier, blob) => …` : remplace le téléchargement par défaut. |
 | `ignorer` | `[data-debogage-ignorer]` | Sélecteur des éléments jamais photographiés. |
 | `surNote` | — | `(note) => …` : appelé après chaque nouvelle note. |
+| `ecouterContinu` | `false` sur Android | `true` si `ecouter` est une reconnaissance native **sans fenêtre** : la dictée se relance alors d'elle-même. |
 | `couleurs` | détection | `{ accent, fond, texte }` : impose les couleurs de l'appli au lieu de les détecter. |
 | `raccourci` | `true` | Active Ctrl + Maj + D. |
 
 ### API
 
-`Debogage.ouvrir(vue)` (`"note"`, `"liste"`, `"reglages"`, `"interface"`) · `reinitialiserInterface()` · `fermer()` · `afficher()` · `masquer()` · `basculer()` · `noter(texte)` · `notes()` · `aTraiter()` · `surChangement(f)` · `texteClaude(tout)` · `exporterZip()` · `exporterJson()` · `definirVersion(v)`.
+`Debogage.importer(fichier)` · `historique()` · `exporterZip(uids)` · `exporterJson(uids)` · `Debogage.ouvrir(vue)` (`"note"`, `"liste"`, `"reglages"`, `"interface"`) · `reinitialiserInterface()` · `fermer()` · `afficher()` · `masquer()` · `basculer()` · `noter(texte)` · `notes()` · `aTraiter()` · `surChangement(f)` · `texteClaude(tout)` · `exporterZip()` · `exporterJson()` · `definirVersion(v)`.
 
 ## Le circuit avec Claude
 
@@ -123,7 +125,7 @@ tests/               tests Chrome (téléphone + ordinateur + tableau de bord)
 
 ```bash
 python3 outils/construire.py        # après chaque modification de src/
-python3 tests/test_navigateur.py    # 83 vérifications, captures dans tests/captures/
+python3 tests/test_navigateur.py    # plus de 100 vérifications, captures dans tests/captures/
 ```
 
 Aucune dépendance à installer pour utiliser l'outil ; les tests demandent Python, Playwright et Chrome.

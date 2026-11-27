@@ -52,7 +52,12 @@ const API = {
   surChangement: f => { ST.abonnes.add(f); return () => ST.abonnes.delete(f); },
   /** Exports. */
   texteClaude: (tout) => promptClaude(tout ? ST.notes : aTraiter()),
-  exporterZip, exporterJson,
+  exporterZip: notes => exporterZip(notes && notes.length ? ST.notes.filter(n => notes.includes(n.uid)) : undefined),
+  exporterJson: notes => exporterJson(notes && notes.length ? ST.notes.filter(n => notes.includes(n.uid)) : undefined),
+  /** Importer un export (retour du tableau de bord) : un objet File .json ou .zip. */
+  importer: fichier => importerPaquet(fichier),
+  /** Historique des copies, exports, validations et imports (copie). */
+  historique: () => JSON.parse(JSON.stringify(HI.evts)),
   /** Changer la version de l'appli (la version de correction des notes validées). */
   definirVersion: v => { CFG.version = String(v || ""); rendre(); }
 };

@@ -79,12 +79,15 @@ async function creerZip(fichiers) {
 
 const horodatage = () => { const d = new Date(), p = n => String(n).padStart(2, "0"); return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "_" + p(d.getHours()) + "h" + p(d.getMinutes()); };
 const nomBase = () => "debogage_" + (CFG.projet || "projet").replace(/[^a-z0-9_-]+/gi, "-") + "_" + horodatage();
-function paquet(notes) { return { format: FORMAT, formatVersion: 1, outil: VERSION_OUTIL, projet: CFG.projet || "", versionApp: CFG.version || "", exporteLe: iso(), notes: notes.map(sansId) }; }
+function paquet(notes) {
+  return { format: FORMAT, formatVersion: 2, outil: VERSION_OUTIL, projet: CFG.projet || "", versionApp: CFG.version || "", exporteLe: iso(),
+    notes: notes.map(sansId), historique: HI.evts.slice(0, 1000).map(e => JSON.parse(JSON.stringify(e))) };
+}
 const blobVersDataUrl = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.onerror = () => r(""); f.readAsDataURL(b); });
 
-async function exporterZip() {
+async function exporterZip(choix) {
   toast("Préparation du ZIP…");
-  const notes = ST.notes, fichiers = [], vus = new Set();
+  const notes = choix || ST.notes, fichiers = [], vus = new Set();
   fichiers.push({ nom: "notes_a_traiter.md", data: promptClaude(notes.filter(n => !n.valide), { avecImages: true }) });
   fichiers.push({ nom: "toutes_les_notes.md", data: promptClaude(notes, { avecImages: true }) });
   fichiers.push({ nom: "notes.json", data: JSON.stringify(paquet(notes), null, 1) });
@@ -93,14 +96,67 @@ async function exporterZip() {
     const b = await imageBlob(p.image); if (b) fichiers.push({ nom: nomCapture(p.image), data: b });
   }
   const ok = await telecharger(nomBase() + ".zip", await creerZip(fichiers));
+  if (ok !== false) await enregistrerTransmission(notes, "export", { format: "zip", mode: choix ? "selection" : "tout" });
   if (ok !== false) toast("ZIP prêt : " + notes.length + " note(s), " + (fichiers.length - 3) + " image(s).");
 }
-async function exporterJson() {
+async function exporterJson(choix) {
   toast("Préparation de l'export…");
-  const p = paquet(ST.notes);
+  const notes = choix || ST.notes, p = paquet(notes);
   for (const n of p.notes) for (const pc of n.pieces || []) {
     if (!pc.image) continue; const b = await imageBlob(pc.image); if (b) pc.image.data = await blobVersDataUrl(b);
   }
   const ok = await telecharger(nomBase() + ".json", new Blob([JSON.stringify(p)], { type: "application/json" }));
+  if (ok !== false) await enregistrerTransmission(notes, "export", { format: "json", mode: choix ? "selection" : "tout" });
   if (ok !== false) toast("Export prêt : à importer dans le tableau de bord.");
+}
+
+/* ---------- Import : retour du tableau de bord (ou export d'un autre appareil) ----------
+   Notes reconnues par leur identifiant ; la modification la plus récente (« maj ») fait foi
+   pour le statut, la version de correction, les réouvertures et la priorité. */
+function lireZip(buf) {
+  const dv = new DataView(buf), u8 = new Uint8Array(buf), out = {};
+  let fin = -1; for (let i = buf.byteLength - 22; i >= 0; i--) if (dv.getUint32(i, true) === 0x06054b50) { fin = i; break; }
+  if (fin < 0) throw new Error("ZIP illisible");
+  let p = dv.getUint32(fin + 16, true); const nb = dv.getUint16(fin + 10, true), dec = new TextDecoder();
+  for (let k = 0; k < nb; k++) {
+    const taille = dv.getUint32(p + 20, true), ln = dv.getUint16(p + 28, true), le = dv.getUint16(p + 30, true), lc = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+    const nom = dec.decode(u8.subarray(p + 46, p + 46 + ln)), debut = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true);
+    if (dv.getUint16(p + 10, true) === 0) out[nom] = u8.slice(debut, debut + taille);
+    p += 46 + ln + le + lc;
+  }
+  return out;
+}
+async function importerPaquet(fichier) {
+  let pq, images = {};
+  try {
+    if (/\.zip$/i.test(fichier.name)) {
+      const z = lireZip(await fichier.arrayBuffer());
+      if (!z["notes.json"]) throw new Error("pas de notes.json dans ce ZIP");
+      pq = JSON.parse(new TextDecoder().decode(z["notes.json"]));
+      for (const k in z) if (k.startsWith("captures/")) images[k] = z[k];
+    } else pq = JSON.parse(await fichier.text());
+    if (pq.format !== FORMAT || !Array.isArray(pq.notes)) throw new Error("ce fichier ne vient pas de l'outil de débogage");
+    if (pq.projet && CFG.projet && pq.projet !== CFG.projet) throw new Error("ce fichier concerne le projet « " + pq.projet + " », pas « " + CFG.projet + " »");
+  } catch (e) { toast("Import impossible : " + e.message); return; }
+  let ajoutees = 0, majs = 0;
+  const champs = ["valide", "corrigeeEn", "rouvertes", "ordre", "texte"];
+  for (const inc of pq.notes) {
+    if (!inc || !inc.uid) continue;
+    const loc = ST.notes.find(n => n.uid === inc.uid);
+    for (const p of inc.pieces || []) {
+      if (p.image && !p.image.data && images[nomCapture(p.image)]) p.image.data = await blobVersDataUrl(new Blob([images[nomCapture(p.image)]], { type: "image/jpeg" }));
+    }
+    if (!loc) { const n = JSON.parse(JSON.stringify(inc)); delete n.id; delete n._cle; await noteAjouter(n); ajoutees++; continue; }
+    const recent = String(inc.maj || inc.majTableau || "") > String(loc.maj || "");
+    const copies = (loc.copies || []).concat((inc.copies || []).filter(c => !(loc.copies || []).some(x => x.ev === c.ev && x.at === c.at)));
+    const modif = {};
+    if (recent) champs.forEach(k => { if (inc[k] !== undefined && JSON.stringify(inc[k]) !== JSON.stringify(loc[k])) modif[k] = inc[k]; });
+    if (copies.length !== (loc.copies || []).length) modif.copies = copies;
+    if (Object.keys(modif).length) { await noteModifier(loc, Object.assign(modif, { maj: recent ? inc.maj || inc.majTableau : iso() })); majs++; }
+  }
+  for (const ev of histoFusionner(pq.historique || [])) await histoEnregistrer(ev);
+  trierNotes();
+  await histoAjouter({ type: "import", source: pq.source || "tableau", ajoutees, majs, nb: ajoutees + majs, uids: [] });
+  toast("Import terminé : " + ajoutees + " note(s) ajoutée(s), " + majs + " mise(s) à jour.");
+  rendre();
 }

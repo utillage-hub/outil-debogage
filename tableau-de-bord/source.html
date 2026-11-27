@@ -114,6 +114,26 @@
   .aide b { color: var(--txt); }
   @media (max-width: 1080px) { .detail { position: fixed; inset: 0; max-height: none; border-radius: 0; z-index: 15; } }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  .vues { display: inline-flex; background: #EDEDEA; border-radius: 12px; padding: 3px; gap: 2px; }
+  .vues button { min-height: 38px; padding: 0 14px; border-radius: 9px; font-weight: 600; font-size: 14px; color: var(--doux); }
+  .vues button[aria-selected="true"] { background: var(--carte); color: var(--txt); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+  .coche { width: 26px; height: 26px; border-radius: 8px; border: 2px solid #9AA0A8; display: grid; place-items: center; color: transparent; font-weight: 800; font-size: 14px; flex: none; }
+  .note.choisie .coche { background: var(--graphite); border-color: var(--graphite); color: #fff; }
+  .note.choisie { background: #FFF6E3; }
+  .cp { color: var(--doux); }
+  .selbar { position: sticky; bottom: 0; background: var(--carte); border-top: 1px solid var(--trait); border-radius: 0 0 18px 18px; padding: 12px 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; box-shadow: 0 -6px 16px rgba(0,0,0,.06); }
+  .selbar b { margin-right: auto; }
+  .hfiltres { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 16px 4px; }
+  .hfiltres button { min-height: 36px; padding: 0 12px; border-radius: 18px; border: 1px solid var(--trait); font-weight: 600; font-size: 14px; color: var(--doux); }
+  .hfiltres button[aria-pressed="true"] { background: var(--graphite); color: #fff; border-color: var(--graphite); }
+  .evts { list-style: none; margin: 0; padding: 0 8px 12px; }
+  .evt { display: grid; grid-template-columns: 34px 1fr; gap: 2px 12px; padding: 10px; border-radius: 12px; cursor: pointer; }
+  .evt:hover { background: #F7F7F5; }
+  .evt .ico { width: 34px; height: 34px; border-radius: 50%; background: #F1F1EE; display: grid; place-items: center; font-weight: 800; color: #9A5B00; grid-row: 1 / span 2; }
+  .evt.v .ico { color: var(--ok); } .evt.r .ico { color: var(--re); }
+  .evt .t b { font-variant-numeric: tabular-nums; margin-right: 4px; }
+  .evt .m { font-size: 12.5px; color: var(--doux); }
+  .evt .det { grid-column: 2; display: flex; flex-direction: column; gap: 2px; margin-top: 6px; font-size: 13.5px; }
 </style>
 </head>
 <body>
@@ -134,16 +154,20 @@
   <div class="corps seul" id="corps">
     <section class="panneau" aria-label="Notes">
       <div class="outils">
+        <div class="vues" role="tablist" aria-label="Notes ou historique"><button type="button" role="tab" data-vue="notes" aria-selected="true">Notes</button><button type="button" role="tab" data-vue="historique" aria-selected="false" id="ongletHisto">Historique</button></div>
         <h2 id="titreListe">Notes</h2>
         <select id="fEcran" aria-label="Filtrer par écran"></select>
+        <button class="bouton clair petit" id="selectionner" type="button">☑ Sélectionner</button>
         <button class="bouton clair petit" id="copier" type="button">Copier pour Claude</button>
         <button class="bouton clair petit" id="telecharger" type="button">⬇ .md</button>
+        <button class="bouton clair petit" id="retour" type="button" title="Fichier à importer dans l'appli (bulle › Export et réglages › Importer le retour)">⬇ Retour pour l'appli</button>
       </div>
       <div id="liste"></div>
+      <div class="selbar" id="selbar" hidden></div>
     </section>
     <aside class="panneau detail" id="detail" hidden aria-label="Détail de la note"></aside>
   </div>
-  <p class="aide">Chaque appli qui embarque l'outil garde ses notes dans sa propre base. Pour les réunir ici : dans l'appli, <b>bulle › ⚙ › « Pour le tableau de bord »</b> (ou le ZIP), puis <b>Importer un export</b> ou glisse le fichier sur cette page. Un nouvel import du même projet met les notes à jour, sans doublons. Les notes prises sur ce tableau de bord avec sa propre bulle apparaissent dans le projet « tableau-de-bord ».</p>
+  <p class="aide">Chaque appli qui embarque l'outil garde ses notes dans sa propre base. Pour les réunir ici : dans l'appli, <b>bulle › Export et réglages › « Pour le tableau de bord »</b> (ou le ZIP), puis <b>Importer un export</b> ou glisse le fichier sur cette page. Un nouvel import du même projet met les notes et l'historique à jour, sans doublons. Ce qui est corrigé ou rouvert ici repart vers l'appli avec <b>« ⬇ Retour pour l'appli »</b> (choisir d'abord le projet), à importer dans l'appli par <b>« Importer le retour du tableau de bord »</b>. Les notes prises sur ce tableau de bord avec sa propre bulle apparaissent dans le projet « tableau-de-bord ».</p>
 </main>
 <div class="toast" id="toast" hidden role="status" aria-live="polite"></div>
 <div class="depot" id="depot" hidden>Dépose le fichier d'export ici</div>
@@ -159,7 +183,10 @@ const quand = s => { const d = new Date(s); return isNaN(d) ? "" : d.toLocaleDat
 const NUM = "① ② ③ ④ ⑤ ⑥ ⑦ ⑧ ⑨ ⑩".split(" ");
 const PROPRE = "tableau-de-bord";
 
-const S = { notes: [], projets: {}, projet: "", filtre: "todo", ecran: "", q: "", sel: "", db: null, assets: null, dl: null };
+const S = { notes: [], projets: {}, projet: "", filtre: "todo", ecran: "", q: "", sel: "", db: null, assets: null, dl: null,
+  vue: "notes", choix: null, histo: [], hf: "tout", hOuv: new Set() };
+const uidn = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const ordreDe = n => typeof n.ordre === "number" ? n.ordre : Date.parse(n.at) || 0;
 let toastT = 0;
 function toast(t) { const e = $("toast"); e.textContent = t; e.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => e.hidden = true, 3500); }
 const cleDe = n => (n.projet || "sans-projet") + "__" + n.uid;
@@ -179,22 +206,41 @@ async function charger() {
       S.notes = s.docs.map(d => ({ _cle: d.id, ...d.data() })).concat(autres);
       S.db.collection("projets").get().then(p => { p.docs.forEach(d => S.projets[d.id] = d.data()); rendre(); }).catch(() => rendre());
     }, () => { S.charge = true; rendre(); });
+    S.db.collection("historique").onSnapshot(s => { S.histo = s.docs.map(d => ({ _cle: d.id, ...d.data() })); rendre(); }, () => {});
     // les notes prises sur ce tableau de bord avec sa propre bulle
     S.db.collection("debugnotes").onSnapshot(s => {
       S.notes = S.notes.filter(n => n.projet !== PROPRE).concat(s.docs.map(d => ({ _cle: "propre__" + d.id, _propre: d.id, uid: d.id, ...d.data(), projet: PROPRE })));
       rendre();
     }, () => {});
   } else {
-    try { const v = JSON.parse(localStorage.getItem("tdb-debogage") || "null"); if (v) { S.notes = v.notes || []; S.projets = v.projets || {}; } } catch (e) {}
+    try { const v = JSON.parse(localStorage.getItem("tdb-debogage") || "null"); if (v) { S.notes = v.notes || []; S.projets = v.projets || {}; S.histo = v.histo || []; } } catch (e) {}
     S.charge = true; rendre();
   }
 }
-function sauverLocal() { if (!S.db) try { localStorage.setItem("tdb-debogage", JSON.stringify({ notes: S.notes.filter(n => n.projet !== PROPRE), projets: S.projets })); } catch (e) { toast("Stockage du navigateur plein : publie le tableau de bord pour utiliser sa base."); } }
+function sauverLocal() { if (!S.db) try { localStorage.setItem("tdb-debogage", JSON.stringify({ notes: S.notes.filter(n => n.projet !== PROPRE), projets: S.projets, histo: S.histo.slice(0, 2000) })); } catch (e) { toast("Stockage du navigateur plein : publie le tableau de bord pour utiliser sa base."); } }
 async function ecrire(n) {
   n._cle = n._cle || cleDe(n);
   if (n._propre) { if (S.db) { const { _cle, _propre, ...d } = n; await S.db.collection("debugnotes").doc(n._propre).set(d).catch(() => {}); } return; }
   if (S.db) { const { _cle, ...d } = n; await S.db.collection("notes").doc(n._cle).set(JSON.parse(JSON.stringify(d))); }
   else { const i = S.notes.findIndex(x => x._cle === n._cle); if (i < 0) S.notes.push(n); else S.notes[i] = n; sauverLocal(); }
+}
+// Historique : copies, validations, réouvertures faites ici ou importées des applis
+async function histoAjouter(ev) {
+  ev = Object.assign({ id: uidn(), at: new Date().toISOString(), source: "tableau" }, ev);
+  ev._cle = (ev.projet || "sans-projet") + "__" + ev.id;
+  if (S.histo.some(x => x._cle === ev._cle)) return ev;
+  if (S.db) { const { _cle, ...d } = ev; await S.db.collection("historique").doc(ev._cle).set(JSON.parse(JSON.stringify(d))).catch(() => {}); }
+  else { S.histo.push(ev); sauverLocal(); }
+  return ev;
+}
+const titreN = n => tronq(String(n.texte || "").split("\n")[0], 90);
+// Copie pour Claude : chaque note retient la copie, un événement par projet entre dans l'historique
+async function noterCopie(notes, mode) {
+  const parProjet = new Map(); notes.forEach(n => { if (!parProjet.has(n.projet)) parProjet.set(n.projet, []); parProjet.get(n.projet).push(n); });
+  for (const [projet, ns] of parProjet) {
+    const ev = await histoAjouter({ type: "copie", mode, projet, uids: ns.map(n => n.uid), titres: ns.slice(0, 60).map(titreN), nb: ns.length });
+    for (const n of ns) { n.copies = (n.copies || []).concat([{ at: ev.at, ev: ev.id, type: "copie", source: "tableau" }]); n.maj = ev.at; await ecrire(n); }
+  }
 }
 async function effacer(n) {
   if (S.db) await (n._propre ? S.db.collection("debugnotes").doc(n._propre) : S.db.collection("notes").doc(n._cle)).delete();
@@ -235,12 +281,15 @@ async function importer(fichiers) {
       for (const n of paquet.notes) {
         n.projet = projet;
         const cle = cleDe(n), ex = S.notes.find(x => x._cle === cle);
-        // le tableau de bord garde son statut s'il a été changé ici après l'export
-        if (ex && ex.majTableau && ex.majTableau > paquet.exporteLe) { n.valide = ex.valide; n.corrigeeEn = ex.corrigeeEn; n.rouvertes = ex.rouvertes; n.majTableau = ex.majTableau; }
+        // le tableau de bord garde son statut s'il a été changé ici après la dernière modification dans l'appli
+        const majIci = ex && (ex.majTableau || ""), majAppli = n.maj || paquet.exporteLe || "";
+        if (ex && majIci && majIci > majAppli) { n.valide = ex.valide; n.corrigeeEn = ex.corrigeeEn; n.rouvertes = ex.rouvertes; n.majTableau = ex.majTableau; n.maj = ex.maj; }
+        if (ex && ex.copies) n.copies = (n.copies || []).concat(ex.copies.filter(c => !(n.copies || []).some(x => x.ev === c.ev)));
         for (const p of n.pieces || []) if (p.image) p.image = await rangerImage(p.image, images);
         n._cle = cle; await ecrire(n); ex ? maj++ : total++;
       }
-      toast(`${f.name} : ${total} nouvelle(s), ${maj} mise(s) à jour.`);
+      let nh = 0; for (const ev of paquet.historique || []) { if (!ev || !ev.id) continue; const avant = S.histo.length; await histoAjouter(Object.assign({}, ev, { projet, source: ev.source || "appli" })); nh++; }
+      toast(`${f.name} : ${total} nouvelle(s), ${maj} mise(s) à jour${nh ? ", historique repris" : ""}.`);
     } catch (e) { toast(`${f.name} : ${e.message}`); }
   }
   S.projet = S.projet || ""; rendre();
@@ -284,7 +333,15 @@ function rendre() {
   if (S.ecran && !ecrans.includes(S.ecran)) S.ecran = "";
   $("fEcran").innerHTML = `<option value="">Tous les écrans (${ecrans.length})</option>` + ecrans.map(e => `<option value="${esc(e)}"${e === S.ecran ? " selected" : ""}>${esc(tronq(e || "Écran inconnu", 50))}</option>`).join("");
   // liste groupée par écran
-  const liste = visibles().sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const liste = visibles().sort((a, b) => ordreDe(b) - ordreDe(a)); // priorité choisie dans l'appli
+  document.querySelectorAll(".vues [data-vue]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.vue === S.vue)));
+  const hp = S.histo.filter(e => !S.projet || e.projet === S.projet);
+  $("ongletHisto").textContent = "Historique" + (hp.length ? " (" + hp.length + ")" : "");
+  ["fEcran", "copier", "telecharger", "selectionner"].forEach(id => $(id).hidden = S.vue !== "notes");
+  $("retour").hidden = !S.projet || S.projet === PROPRE;
+  $("selectionner").textContent = S.choix ? "Terminer la sélection" : "☑ Sélectionner";
+  if (S.vue === "historique") { $("titreListe").textContent = "Historique"; rendreHisto(hp); $("selbar").hidden = true; rendreDetail(); return; }
+  rendreSelbar(liste);
   $("titreListe").textContent = { todo: "À traiter", re: "Rouvertes", ok: "Corrigées", tout: "Toutes les notes" }[S.filtre] + ` (${liste.length})`;
   $("copier").disabled = $("telecharger").disabled = !liste.length;
   if (!liste.length) {
@@ -296,12 +353,41 @@ function rendre() {
     $("liste").innerHTML = [...groupes].map(([g, ns]) => `<div class="groupe"><span>${esc(g)}</span><span>${ns.length}</span></div><ul class="notes">${ns.map(n => {
       const st = statut(n), cap = (n.pieces || []).find(p => p.type === "capture" && p.image), src = cap && srcImage(cap.image);
       const autres = (n.pieces || []).filter(p => p.type !== "capture").length;
-      return `<li class="note" data-c="${esc(n._cle)}" tabindex="0" aria-current="${S.sel === n._cle}"><span class="statut ${st} etat" title="${LIB[st]}">${ICO[st]}</span>
+      const choisie = S.choix && S.choix.has(n._cle);
+      return `<li class="note${choisie ? " choisie" : ""}" data-c="${esc(n._cle)}" tabindex="0" aria-current="${S.sel === n._cle}">${S.choix ? `<span class="coche etat" role="checkbox" aria-checked="${!!choisie}">✓</span>` : `<span class="statut ${st} etat" title="${LIB[st]}">${ICO[st]}</span>`}
         <span class="t">${esc(n.texte)}</span>${src ? `<img alt="" loading="lazy" src="${esc(src)}">` : "<span></span>"}
-        <span class="m"><span>${esc(quand(n.at))}</span>${n.version ? `<span class="mono">v${esc(n.version)}</span>` : ""}${n.valide ? `<span>✓ corrigée${n.corrigeeEn ? " en v" + esc(n.corrigeeEn) : ""}</span>` : ""}${(n.rouvertes || []).length ? `<span>↺ ×${n.rouvertes.length}</span>` : ""}${autres ? `<span>${autres} pièce${autres > 1 ? "s" : ""}</span>` : ""}${n.contexte && n.contexte.erreurs && n.contexte.erreurs.length ? `<span style="color:var(--re)">⚠ ${n.contexte.erreurs.length} erreur${n.contexte.erreurs.length > 1 ? "s" : ""} JS</span>` : ""}</span></li>`;
+        <span class="m"><span>${esc(quand(n.at))}</span>${n.version ? `<span class="mono">v${esc(n.version)}</span>` : ""}${n.valide ? `<span>✓ corrigée${n.corrigeeEn ? " en v" + esc(n.corrigeeEn) : ""}</span>` : ""}${(n.rouvertes || []).length ? `<span>↺ ×${n.rouvertes.length}</span>` : ""}${(c => c.length ? `<span class="cp">⧉ copiée ${esc(quand(c[c.length - 1].at))}${c.length > 1 ? " ×" + c.length : ""}</span>` : "")((n.copies || []).filter(x => x.type === "copie"))}${autres ? `<span>${autres} pièce${autres > 1 ? "s" : ""}</span>` : ""}${n.contexte && n.contexte.erreurs && n.contexte.erreurs.length ? `<span style="color:var(--re)">⚠ ${n.contexte.erreurs.length} erreur${n.contexte.erreurs.length > 1 ? "s" : ""} JS</span>` : ""}</span></li>`;
     }).join("")}</ul>`).join("");
   }
   rendreDetail();
+}
+const HTYPES = { copie: ["⧉", "Copie pour Claude", ""], export: ["⬇", "Export", ""], validation: ["✓", "Corrigée", "v"], reouverture: ["↺", "Rouverte", "r"], annulation: ["↶", "Correction annulée", "r"], import: ["⬆", "Import", ""] };
+const hFam = e => e.type === "copie" ? "copies" : e.type === "export" || e.type === "import" ? "echanges" : "validations";
+function rendreHisto(evts) {
+  const c = k => evts.filter(e => k === "tout" || hFam(e) === k).length;
+  const liste = evts.filter(e => S.hf === "tout" || hFam(e) === S.hf).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  let jour = "", h = "";
+  for (const e of liste.slice(0, 500)) {
+    const d = new Date(e.at), j = d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    if (j !== jour) { jour = j; h += `<div class="groupe"><span>${esc(j)}</span></div>`; }
+    const [ico, lib, cl] = HTYPES[e.type] || ["•", e.type, ""];
+    const quoi = e.type === "copie" || e.type === "export" ? `${lib}${e.format ? " " + (e.format === "zip" ? "ZIP" : "JSON") : ""} · ${e.nb} note${e.nb > 1 ? "s" : ""}`
+      : e.type === "import" ? `Import · ${e.ajoutees || 0} ajoutée(s), ${e.majs || 0} mise(s) à jour` : `${lib}${e.corrigeeEn ? " en v" + esc(e.corrigeeEn) : ""} : ${esc((e.titres || [])[0] || "")}`;
+    const ouvert = S.hOuv.has(e._cle || e.id);
+    h += `<li class="evt ${cl}" data-h="${esc(e._cle || e.id)}"><span class="ico">${ico}</span>
+      <span class="t"><b>${esc(d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }))}</b>${quoi}</span>
+      <span class="m">${esc(e.projet || "")}${e.version ? " · v" + esc(e.version) : ""} · ${e.source === "tableau" ? "tableau de bord" : "dans l'appli"}</span>
+      ${ouvert ? `<span class="det">${(e.uids || []).map((u, i) => { const n = S.notes.find(x => x.uid === u && x.projet === e.projet); return `<span>${n ? ICO[statut(n)] : "·"} ${esc(n ? titreN(n) : (e.titres || [])[i] || "(note absente)")}</span>`; }).join("")}</span>` : ""}</li>`;
+  }
+  $("liste").innerHTML = `<div class="hfiltres">${[["tout", "Tout"], ["copies", "Copies"], ["validations", "Validations"], ["echanges", "Exports et imports"]].map(([k, t]) => `<button type="button" data-hf="${k}" aria-pressed="${S.hf === k}">${t} (${c(k)})</button>`).join("")}</div>`
+    + (liste.length ? `<ul class="evts">${h}</ul>` : `<div class="vide"><b>Historique vide</b>Les copies pour Claude, les exports, les validations et les réouvertures (faits ici ou dans les applis) s'affichent ici.</div>`);
+}
+function rendreSelbar(liste) {
+  const sb = $("selbar"); sb.hidden = !S.choix; if (!S.choix) return;
+  const k = S.choix.size;
+  sb.innerHTML = `<b>${k} sélectionnée${k > 1 ? "s" : ""}</b><button type="button" class="bouton clair petit" data-s="tout">Tout</button><button type="button" class="bouton clair petit" data-s="nouv">Non copiées</button><button type="button" class="bouton clair petit" data-s="aucune">Aucune</button>
+    <button type="button" class="bouton prim" data-s="copier"${k ? "" : " disabled"}>Copier pour Claude (${k})</button><button type="button" class="bouton clair" data-s="md"${k ? "" : " disabled"}>⬇ .md</button>`;
+  sb.dataset.vis = JSON.stringify(liste.map(n => n._cle));
 }
 function rendreDetail() {
   const n = S.notes.find(x => x._cle === S.sel), d = $("detail");
@@ -336,8 +422,8 @@ function rendreDetail() {
 
 /* ---------- Texte pour Claude (même format que l'outil) ---------- */
 function texteClaude(notes) {
-  const L = [`# Notes de débogage${S.projet ? " — " + S.projet : " — tous les projets"}`, `${notes.length} note(s) · ${new Date().toLocaleString("fr-FR")}`, "", "Corrige chaque point ci-dessous. Les sélecteurs CSS indiquent les éléments concernés ; ①②… renvoient aux zones entourées sur les captures. Dis-moi ensuite dans quelle version chaque point est corrigé."];
-  const g = new Map(); notes.slice().sort((a, b) => String(a.at).localeCompare(String(b.at))).forEach(n => { const k = n.projet + " › " + (n.ecran || "Écran inconnu"); if (!g.has(k)) g.set(k, []); g.get(k).push(n); });
+  const L = [`# Notes de débogage${S.projet ? " — " + S.projet : " — tous les projets"}`, `${notes.length} note(s) · ${new Date().toLocaleString("fr-FR")}`, "", "Corrige chaque point ci-dessous, dans l'ordre (le premier est le plus prioritaire). Les sélecteurs CSS indiquent les éléments concernés ; ①②… renvoient aux zones entourées sur les captures. Dis-moi ensuite dans quelle version chaque point est corrigé."];
+  const g = new Map(); notes.slice().sort((a, b) => ordreDe(b) - ordreDe(a)).forEach(n => { const k = n.projet + " › " + (n.ecran || "Écran inconnu"); if (!g.has(k)) g.set(k, []); g.get(k).push(n); });
   let i = 0;
   for (const [k, ns] of g) {
     L.push("", "## " + k);
@@ -368,9 +454,43 @@ let tq = 0; $("cherche").oninput = e => { clearTimeout(tq); tq = setTimeout(() =
 $("importer").onclick = () => $("fichier").click();
 $("noter").onclick = () => window.Debogage && Debogage.ouvrir("note");
 $("fichier").onchange = e => { importer([...e.target.files]); e.target.value = ""; };
-$("liste").addEventListener("click", e => { if (e.target.closest("[data-imp]")) return $("fichier").click(); const li = e.target.closest("[data-c]"); if (!li) return; S.sel = S.sel === li.dataset.c ? "" : li.dataset.c; rendre(); if (S.sel && innerWidth > 1080) $("detail").scrollTop = 0; });
+$("liste").addEventListener("click", e => {
+  if (e.target.closest("[data-imp]")) return $("fichier").click();
+  const hf = e.target.closest("[data-hf]"); if (hf) { S.hf = hf.dataset.hf; return rendre(); }
+  const ev = e.target.closest("[data-h]"); if (ev) { const k = ev.dataset.h; S.hOuv.has(k) ? S.hOuv.delete(k) : S.hOuv.add(k); return rendre(); }
+  const li = e.target.closest("[data-c]"); if (!li) return;
+  if (S.choix) { const k = li.dataset.c; S.choix.has(k) ? S.choix.delete(k) : S.choix.add(k); return rendre(); }
+  S.sel = S.sel === li.dataset.c ? "" : li.dataset.c; rendre(); if (S.sel && innerWidth > 1080) $("detail").scrollTop = 0;
+});
+document.querySelector(".vues").addEventListener("click", e => { const b = e.target.closest("[data-vue]"); if (!b) return; S.vue = b.dataset.vue; S.choix = null; rendre(); });
+$("selectionner").onclick = () => { S.choix = S.choix ? null : new Set(); S.sel = ""; rendre(); };
+$("selbar").addEventListener("click", async e => {
+  const b = e.target.closest("[data-s]"); if (!b) return; const k = b.dataset.s, vis = JSON.parse($("selbar").dataset.vis || "[]");
+  if (k === "tout") S.choix = new Set(vis);
+  if (k === "aucune") S.choix = new Set();
+  if (k === "nouv") S.choix = new Set(vis.filter(c => { const n = S.notes.find(x => x._cle === c); return n && !(n.copies || []).some(x => x.type === "copie"); }));
+  if (k === "copier" || k === "md") {
+    const ns = S.notes.filter(n => S.choix.has(n._cle)).sort((a, b) => ordreDe(b) - ordreDe(a));
+    if (k === "copier") { const ok = await copierTexte(texteClaude(ns)); if (ok) await noterCopie(ns, "selection"); toast(ok ? `${ns.length} note(s) copiée(s), prêtes à coller dans Claude.` : "Copie impossible ici."); }
+    else await telechargerTexte(texteClaude(ns), "debogage_selection_" + new Date().toISOString().slice(0, 10) + ".md");
+    S.choix = null;
+  }
+  rendre();
+});
+$("retour").onclick = async () => {
+  const projet = S.projet; if (!projet) return;
+  const notes = S.notes.filter(n => n.projet === projet).map(n => { const { _cle, _propre, ...r } = n; r.pieces = (r.pieces || []).map(p => p.image ? Object.assign({}, p, { image: { cle: p.image.cle } }) : p); return r; });
+  const paquet = { format: "outil-debogage", formatVersion: 2, source: "tableau", projet, versionApp: (S.projets[projet] || {}).versionApp || "", exporteLe: new Date().toISOString(),
+    notes, historique: S.histo.filter(e => e.projet === projet).map(e => { const { _cle, ...r } = e; return r; }) };
+  await telechargerTexte(JSON.stringify(paquet), "debogage_" + projet + "_retour_" + new Date().toISOString().slice(0, 10) + ".json");
+  toast("Fichier de retour prêt : importe-le dans l'appli (bulle › Export et réglages › Importer le retour).");
+};
+async function telechargerTexte(t, nom) {
+  try { if (S.dl) { await S.dl.save({ filename: nom, data: t }); return; } } catch (e) { if (e && e.code === "declined") return; }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([t], { type: nom.endsWith(".json") ? "application/json" : "text/markdown" })); a.download = nom; a.click();
+}
 $("liste").addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches("[data-c]")) e.target.click(); });
-$("copier").onclick = async () => { const ns = visibles(); toast(await copierTexte(texteClaude(ns)) ? `${ns.length} note(s) copiée(s), prêtes à coller dans Claude.` : "Copie impossible ici."); };
+$("copier").onclick = async () => { const ns = visibles().sort((a, b) => ordreDe(b) - ordreDe(a)); const ok = await copierTexte(texteClaude(ns)); if (ok) await noterCopie(ns, "liste"); toast(ok ? `${ns.length} note(s) copiée(s), prêtes à coller dans Claude.` : "Copie impossible ici."); rendre(); };
 $("telecharger").onclick = async () => {
   const t = texteClaude(visibles()), nom = "debogage_" + (S.projet || "tous-projets") + "_" + new Date().toISOString().slice(0, 10) + ".md";
   try { if (S.dl) { await S.dl.save({ filename: nom, data: t }); return; } } catch (e) { if (e && e.code === "declined") return; }
@@ -381,9 +501,9 @@ $("detail").addEventListener("click", async e => {
   if (img) { $("zoom").querySelector("img").src = img.src; $("zoom").hidden = false; return; }
   if (!b) return; const n = S.notes.find(x => x._cle === S.sel); if (!n) return; const k = b.dataset.d;
   if (k === "fermer") { S.sel = ""; return rendre(); }
-  if (k === "valider") { n.valide = new Date().toISOString(); n.corrigeeEn = $("vCorr").value.trim(); n.majTableau = n.valide; await ecrire(n); toast("Marquée corrigée" + (n.corrigeeEn ? " en v" + n.corrigeeEn : "") + "."); }
-  if (k === "rouvrir") { n.rouvertes = (n.rouvertes || []).concat([{ at: new Date().toISOString(), corrigeeEn: n.corrigeeEn || "" }]); n.valide = null; n.majTableau = new Date().toISOString(); await ecrire(n); toast("Note rouverte."); }
-  if (k === "copier") toast(await copierTexte(texteClaude([n])) ? "Note copiée pour Claude." : "Copie impossible ici.");
+  if (k === "valider") { n.valide = new Date().toISOString(); n.corrigeeEn = $("vCorr").value.trim(); n.majTableau = n.maj = n.valide; await ecrire(n); histoAjouter({ type: "validation", projet: n.projet, uids: [n.uid], titres: [titreN(n)], nb: 1, corrigeeEn: n.corrigeeEn }); toast("Marquée corrigée" + (n.corrigeeEn ? " en v" + n.corrigeeEn : "") + "."); }
+  if (k === "rouvrir") { n.rouvertes = (n.rouvertes || []).concat([{ at: new Date().toISOString(), corrigeeEn: n.corrigeeEn || "" }]); n.valide = null; n.majTableau = n.maj = new Date().toISOString(); await ecrire(n); histoAjouter({ type: "reouverture", projet: n.projet, uids: [n.uid], titres: [titreN(n)], nb: 1 }); toast("Note rouverte."); }
+  if (k === "copier") { const ok = await copierTexte(texteClaude([n])); if (ok) await noterCopie([n], "une"); toast(ok ? "Note copiée pour Claude." : "Copie impossible ici."); }
   if (k === "suppr") { if (!b.dataset.c) { b.dataset.c = 1; b.textContent = "Confirmer la suppression"; return; } await effacer(n); S.sel = ""; toast("Note supprimée."); }
   rendre();
 });
@@ -395,12 +515,12 @@ addEventListener("dragenter", e => { if ([...(e.dataTransfer && e.dataTransfer.t
 addEventListener("dragleave", () => { if (--dc <= 0) { dc = 0; $("depot").hidden = true; } });
 addEventListener("dragover", e => e.preventDefault());
 addEventListener("drop", e => { e.preventDefault(); dc = 0; $("depot").hidden = true; if (e.dataTransfer.files.length) importer([...e.dataTransfer.files]); });
-window.__tdb = { S, importer, rendre };
+window.__tdb = { S, importer, rendre, histoAjouter };
 charger();
 })();
 </script>
 <!-- L'outil de débogage lui-même, pour noter ce qui ne va pas sur ce tableau de bord -->
 <script>/*OUTIL_DEBOGAGE*/</script>
-<script>Debogage.init({ projet: "tableau-de-bord", version: "1.0.0", bulle: false, ecran: () => { const p = document.querySelector("#projets [aria-selected=true]"); const d = document.querySelector("#detail:not([hidden]) h2"); return "Tableau de bord › " + (p ? p.textContent.replace(/\d+$/, "") : "") + (d ? " › détail" : ""); } });</script>
+<script>Debogage.init({ projet: "tableau-de-bord", version: "1.1.0", bulle: false, ecran: () => { const p = document.querySelector("#projets [aria-selected=true]"); const d = document.querySelector("#detail:not([hidden]) h2"); return "Tableau de bord › " + (p ? p.textContent.replace(/\d+$/, "") : "") + (d ? " › détail" : ""); } });</script>
 </body>
 </html>

@@ -57,6 +57,7 @@ async function stockageInit() {
     viderAttente();
   }
   ST.assets = await capacite("assets", 3000);
+  await histoInit();
   ST.pret = true; notifier();
 }
 
@@ -83,6 +84,7 @@ async function noteAjouter(n) {
   return n;
 }
 async function noteModifier(n, champs) {
+  champs = Object.assign({ maj: iso() }, champs); // « maj » : la plus récente modification fait foi à la synchronisation
   Object.assign(n, champs); notifier();
   if (ST.db) { try { await docDe(n).update(JSON.parse(JSON.stringify(champs))); } catch (e) { mettreEnAttente(n); } }
   sauverLocal();
@@ -128,4 +130,37 @@ async function imageUrl(ref) {
   if (urlsImages.has(ref.cle)) return urlsImages.get(ref.cle);
   const b = await imageBlob(ref); if (!b) return ref.asset ? "/_blob/" + ref.asset : "";
   const u = URL.createObjectURL(b); urlsImages.set(ref.cle, u); return u;
+}
+
+/* ---------- Historique : copies, exports, validations, réouvertures, imports ----------
+   Gardé dans la base de l'appli (collection « <notes>-historique ») et sur l'appareil. */
+const HI = { evts: [] };
+const colHisto = () => CFG.collection + "-historique";
+function histoTrier() { HI.evts.sort((a, b) => String(b.at).localeCompare(String(a.at))); }
+function histoFusionner(liste) {
+  const connus = new Set(HI.evts.map(e => e.id)), ajoutes = [];
+  for (const e of liste || []) if (e && e.id && !connus.has(e.id)) { HI.evts.push(e); connus.add(e.id); ajoutes.push(e); }
+  histoTrier(); return ajoutes;
+}
+async function histoInit() {
+  HI.evts = local.lire("historique", []) || [];
+  if (ST.db) {
+    try {
+      const col = ST.db.collection(colHisto());
+      const s = await Promise.race([col.get(), attendre(8000).then(() => null)]);
+      if (s && s.docs) histoFusionner(s.docs.map(d => Object.assign({ id: d.id }, d.data())));
+    } catch (e) {}
+  }
+  histoTrier(); notifier();
+}
+async function histoEnregistrer(ev) {
+  local.ecrire("historique", HI.evts.slice(0, 400));
+  if (!ST.db) return;
+  try { const col = ST.db.collection(colHisto()), d = typeof col.doc === "function" ? col.doc(ev.id) : null; if (d && d.set) await d.set(ev); else await col.add(ev); } catch (e) {}
+}
+async function histoAjouter(ev) {
+  ev = Object.assign({ id: uid(), at: iso(), version: CFG.version || "", projet: CFG.projet || "" }, ev);
+  HI.evts.unshift(ev); if (HI.evts.length > 1000) HI.evts.length = 1000;
+  notifier(); await histoEnregistrer(ev);
+  return ev;
 }

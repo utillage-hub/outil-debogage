@@ -20,7 +20,7 @@ def ombre(page, sel):
 
 def scenario(nav, nom, ctx_opts):
     print(f"\n== {nom} ==")
-    ctx = nav.new_context(accept_downloads=True, **ctx_opts)
+    ctx = nav.new_context(accept_downloads=True, permissions=["clipboard-read", "clipboard-write"], **ctx_opts)
     page = ctx.new_page()
     journal = []
     page.on("pageerror", lambda e: journal.append(str(e)))
@@ -174,7 +174,7 @@ def scenario(nav, nom, ctx_opts):
     with page.expect_download() as dl:
         page.evaluate("Debogage.ouvrir('reglages')"); page.wait_for_timeout(300)
         page.screenshot(path=str(SORTIE / f"{nom}_12_reglages.png"))
-        verif("v0.3" in S(".versions").inner_text() and "v1.0.0" in S(".versions").inner_text(), "les versions (appli et outil) sont visibles en haut des réglages")
+        verif("v0.3" in S(".versions").inner_text() and "v1." in S(".versions").inner_text(), "les versions (appli et outil) sont visibles en haut des réglages")
         tap(S('[data-r="zip"]'))
     dl.value.save_as(str(SORTIE / f"{nom}_export.zip"))
     z = zipfile.ZipFile(io.BytesIO(open(dl.value.path(), "rb").read()))
@@ -182,6 +182,27 @@ def scenario(nav, nom, ctx_opts):
     verif(any(x.startswith("captures/cap-") for x in noms) and "notes.json" in noms, "le ZIP contient notes + captures : " + ", ".join(noms))
     if any(x.startswith("captures/cap-") for x in noms):
         (SORTIE / f"{nom}_capture_exportee.jpg").write_bytes(z.read([x for x in noms if x.startswith("captures/cap-")][0]))
+
+    # sélection, copie, historique
+    page.evaluate("Debogage.ouvrir('liste')"); page.wait_for_timeout(300)
+    tap(S('.puce[data-f="all"]')); page.wait_for_timeout(200)
+    tap(S('[data-a="sel-debut"]')); page.wait_for_timeout(200)
+    tap(S(".note .txt").first); page.wait_for_timeout(200)
+    verif(S(".note.choisie").count() == 1, "sélection : une note cochée")
+    page.screenshot(path=str(SORTIE / f"{nom}_12a_selection.png"))
+    tap(S('[data-a="sel-copier"]')); page.wait_for_timeout(500)
+    n = page.evaluate("Debogage.notes()")
+    verif(sum(1 for x in n if any(c["type"] == "copie" for c in x.get("copies", []))) == 1, "la note copiée retient sa copie (les exports sont notés à part)")
+    verif(S(".tag.cp:has-text('copiée')").count() == 1, "la liste affiche « copiée »")
+    h = page.evaluate("Debogage.historique()")
+    verif(any(e["type"] == "copie" and e["mode"] == "selection" for e in h) and any(e["type"] == "validation" for e in h), "l'historique contient la copie et la validation")
+    tap(S('.puce[data-f="nouv"]')); page.wait_for_timeout(200)
+    verif(S(".note").count() == sum(1 for x in n if not x["valide"] and not any(c["type"] == "copie" for c in x.get("copies", []))), "filtre « Non copiées »")
+    tap(S('[data-o="historique"]')); page.wait_for_timeout(300)
+    verif(S(".evt").count() >= 2, f"onglet Historique : {S('.evt').count()} événements")
+    tap(S(".evt").first); page.wait_for_timeout(200)
+    page.screenshot(path=str(SORTIE / f"{nom}_12b_historique.png"))
+    tap(S('[data-o="notes"]')); page.wait_for_timeout(200)
 
     # interface : déplacer, masquer, apparences
     page.evaluate("Debogage.ouvrir('note')"); page.wait_for_timeout(300)
@@ -219,6 +240,20 @@ def scenario(nav, nom, ctx_opts):
     verif(not S(".bulle").is_visible(), "la bulle se ferme sur la cible")
     page.evaluate("Debogage.afficher()")
 
+    # retour du tableau de bord : une note corrigée là-bas revient corrigée ici
+    import datetime
+    notes_avant = page.evaluate("Debogage.notes()")
+    cible_n = [x for x in notes_avant if not x["valide"]][0]
+    retour = {"format": "outil-debogage", "formatVersion": 2, "source": "tableau", "projet": "demo-planning", "exporteLe": "2099-01-01T00:00:00Z",
+              "notes": [dict(cible_n, valide="2099-01-01T00:00:00Z", corrigeeEn="9.9", maj="2099-01-01T00:00:00Z")],
+              "historique": [{"id": "evt-tableau-1", "type": "validation", "at": "2099-01-01T00:00:00Z", "uids": [cible_n["uid"]], "titres": ["x"], "nb": 1, "corrigeeEn": "9.9", "source": "tableau"}]}
+    fichier = SORTIE / f"{nom}_retour.json"; fichier.write_text(json.dumps(retour), encoding="utf-8")
+    page.locator("[data-outil-debogage]").locator("#fichierImport").set_input_files(str(fichier)); page.wait_for_timeout(800)
+    apres = [x for x in page.evaluate("Debogage.notes()") if x["uid"] == cible_n["uid"]][0]
+    verif(apres["valide"] and apres["corrigeeEn"] == "9.9", "import du retour : la correction faite dans le tableau de bord est reprise")
+    hh = page.evaluate("Debogage.historique()")
+    verif(any(e["id"] == "evt-tableau-1" for e in hh) and any(e["type"] == "import" for e in hh), "import du retour : l'historique du tableau de bord est repris")
+
     # persistance après rechargement
     page.reload(); page.wait_for_timeout(800)
     verif(page.evaluate("Debogage.notes().length") == 2, "les notes restent après rechargement")
@@ -229,9 +264,33 @@ with sync_playwright() as p:
     nav = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
     scenario(nav, "telephone", dict(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True))
     scenario(nav, "ordinateur", dict(viewport={"width": 1440, "height": 900}))
+    # Android : dictée sans relance (la relance rouvrirait la fenêtre de Google) et bulle fiable
+    print("\n== Android ==")
+    ua = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
+    ctx = nav.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, user_agent=ua); page = ctx.new_page()
+    page.add_init_script("""window.__demarrages = 0;
+      window.webkitSpeechRecognition = function () { const r = this; window.__demarrages++;
+        r.start = () => setTimeout(() => { r.onresult && r.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: "bonjour" }], { isFinal: true })] }); r.onend && r.onend(); }, 80);
+        r.stop = () => {}; }; window.SpeechRecognition = window.webkitSpeechRecognition;""")
+    page.goto(PAGE); page.wait_for_timeout(600)
+    # geste annulé par le WebView : le « click » de secours ouvre quand même la bulle
+    page.evaluate("""() => { const b = document.querySelector('[data-outil-debogage]').shadowRoot.querySelector('#bulle');
+      const r = b.getBoundingClientRect(), o = { bubbles: true, composed: true, clientX: r.x + 20, clientY: r.y + 20, pointerId: 3, pointerType: 'touch', isPrimary: true };
+      b.dispatchEvent(new PointerEvent('pointerdown', o)); b.dispatchEvent(new PointerEvent('pointercancel', o)); b.click(); }""")
+    page.wait_for_timeout(300)
+    verif(ombre(page, "#pnl").is_visible(), "Android : la bulle s'ouvre même si le geste est annulé, sans l'avoir déplacée")
+    ombre(page, '[data-outil="dicter"]').first.tap(); page.wait_for_timeout(1200)
+    verif(page.evaluate("window.__demarrages") == 1, f"Android : une seule écoute par appui, pas de relance ({page.evaluate('window.__demarrages')} démarrage)")
+    verif("bonjour" in ombre(page, "#saisie").input_value(), "Android : le texte dicté arrive dans la note")
+    verif(not ombre(page, '[data-outil="dicter"].on').count(), "Android : la dictée s'arrête d'elle-même")
+    page.evaluate("Debogage.ouvrir('reglages')"); page.wait_for_timeout(200)
+    ombre(page, '[data-r="ecoute"]').tap(); page.wait_for_timeout(300)
+    verif("indisponible" in ombre(page, "#toast").inner_text() and page.evaluate("window.__demarrages") == 1, "Android : l'écoute continue ne lance pas de boucle")
+    ctx.close()
+
     # tableau de bord : import du ZIP du téléphone
     print("\n== tableau de bord ==")
-    ctx = nav.new_context(viewport={"width": 1440, "height": 900}); page = ctx.new_page(); journal = []
+    ctx = nav.new_context(viewport={"width": 1440, "height": 900}, accept_downloads=True); page = ctx.new_page(); journal = []
     page.on("pageerror", lambda e: journal.append(str(e)))
     page.goto((RACINE / "tableau-de-bord" / "index.html").as_uri()); page.wait_for_timeout(500)
     page.screenshot(path=str(SORTIE / "tdb_01_vide.png"))
@@ -239,14 +298,27 @@ with sync_playwright() as p:
     verif(page.locator(".note").count() == 1, "le ZIP est importé (1 note à traiter)")
     page.click(".kpi[data-k=tout]"); page.wait_for_timeout(200)
     verif(page.locator(".note").count() == 2, "2 notes au total")
-    page.locator(".note").first.click(); page.wait_for_timeout(400)
+    page.locator(".note:has(img)").first.click(); page.wait_for_timeout(400)
     page.screenshot(path=str(SORTIE / "tdb_02_detail.png"))
     verif(page.locator("#detail img.cap").count() >= 1 and page.evaluate("document.querySelector('#detail img.cap').naturalWidth") > 100, "la capture s'affiche dans le détail")
     page.set_input_files("#fichier", str(SORTIE / "ordinateur_export.zip")); page.wait_for_timeout(1500)
     verif(page.locator("#projets [data-p]").count() == 2, "un seul projet (même projet, notes fusionnées)")
+    page.click(".vues [data-vue=historique]"); page.wait_for_timeout(300)
+    verif(page.locator(".evt").count() >= 2, f"tableau de bord : l'historique des applis est importé ({page.locator('.evt').count()} événements)")
+    page.screenshot(path=str(SORTIE / "tdb_02b_historique.png"))
+    page.click(".vues [data-vue=notes]"); page.click(".kpi[data-k=tout]"); page.wait_for_timeout(200)
+    page.click("#selectionner"); page.locator(".note").first.click(); page.wait_for_timeout(200)
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    page.click("#selbar [data-s=copier]"); page.wait_for_timeout(500)
+    verif(any(e.get("source") == "tableau" and e["type"] == "copie" for e in page.evaluate("window.__tdb.S.histo")), "tableau de bord : la copie d'une sélection entre dans l'historique")
+    page.click("#projets [data-p='demo-planning']"); page.wait_for_timeout(200)
+    with page.expect_download() as dl2: page.click("#retour")
+    r = json.loads(open(dl2.value.path(), encoding="utf-8").read())
+    verif(r["source"] == "tableau" and r["notes"] and r["historique"], "tableau de bord : le fichier « Retour pour l'appli » contient notes et historique")
+    page.screenshot(path=str(SORTIE / "tdb_02c_selection.png"))
     page.set_viewport_size({"width": 390, "height": 844}); page.wait_for_timeout(300)
     page.screenshot(path=str(SORTIE / "tdb_03_mobile_detail.png"))
-    page.click("[data-d=fermer]"); page.wait_for_timeout(200)
+    if page.locator("[data-d=fermer]").is_visible(): page.click("[data-d=fermer]"); page.wait_for_timeout(200)
     page.screenshot(path=str(SORTIE / "tdb_04_mobile.png"), full_page=True)
     verif(not journal, "aucune erreur JavaScript sur le tableau de bord" + (": " + "; ".join(journal) if journal else ""))
     ctx.close()

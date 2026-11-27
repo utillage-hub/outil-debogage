@@ -19,10 +19,30 @@ async function creerNote(texte, via, pieces) {
   };
   return noteAjouter(n);
 }
-function validerNote(n) { return noteModifier(n, { valide: iso(), corrigeeEn: CFG.version || "" }); }
-function rouvrirNote(n) {
+const titreNote = n => tronquer(String(n.texte || "").split("\n")[0], 90);
+async function validerNote(n) {
+  await noteModifier(n, { valide: iso(), corrigeeEn: CFG.version || "" });
+  histoAjouter({ type: "validation", uids: [n.uid], titres: [titreNote(n)], nb: 1, corrigeeEn: CFG.version || "" });
+}
+async function annulerValidation(n) {
+  await noteModifier(n, { valide: null, corrigeeEn: "" });
+  histoAjouter({ type: "annulation", uids: [n.uid], titres: [titreNote(n)], nb: 1 });
+}
+async function rouvrirNote(n) {
   const r = (n.rouvertes || []).concat([{ at: iso(), version: CFG.version || "", corrigeeEn: n.corrigeeEn || "" }]);
-  return noteModifier(n, { valide: null, rouvertes: r });
+  await noteModifier(n, { valide: null, rouvertes: r });
+  histoAjouter({ type: "reouverture", uids: [n.uid], titres: [titreNote(n)], nb: 1 });
+}
+// Après une copie ou un export : chaque note retient quand elle a été transmise, et l'historique garde le lot
+// « copiée » = transmise à Claude par copier-coller ; un export (ZIP, tableau de bord) est noté à part
+const copiesDe = n => (n.copies || []).filter(c => c.type === "copie");
+const dejaCopiee = n => copiesDe(n).length > 0;
+const dejaExportee = n => (n.copies || []).some(c => c.type === "export");
+async function enregistrerTransmission(notes, type, details) {
+  if (!notes.length) return null;
+  const ev = await histoAjouter(Object.assign({ type, uids: notes.map(n => n.uid), titres: notes.slice(0, 60).map(titreNote), nb: notes.length }, details || {}));
+  for (const n of notes) await noteModifier(n, { copies: (n.copies || []).concat([{ at: ev.at, ev: ev.id, type }]) });
+  return ev;
 }
 
 // Une ligne qui résume les pièces jointes (pour les puces et quand la note n'a pas de texte)

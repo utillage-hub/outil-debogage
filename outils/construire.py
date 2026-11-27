@@ -13,6 +13,19 @@ version = (RACINE / "VERSION").read_text(encoding="utf-8").strip()
 css = (SRC / "styles.css").read_text(encoding="utf-8")
 css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)           # commentaires
 css = re.sub(r"\s*\n\s*", "", css)                         # retours à la ligne
+# Anciens navigateurs : chaque « inset » et « color-mix » reçoit une valeur de repli juste avant
+def repli_inset(m):
+    v = m.group(1).strip()
+    if " " in v: return m.group(0)
+    return f"top:{v};right:{v};bottom:{v};left:{v};" + m.group(0)
+css = re.sub(r"(?<![-\w])inset:\s*([^;}]+);?", lambda m: repli_inset(m) if not m.group(0).endswith(";") else repli_inset(m), css)
+COULEURS_REPLI = {"--acc": "255,178,36", "--err": "255,112,112"}
+def repli_mix(m):
+    decl = m.group(0)
+    def rgba(mm): return "rgba(" + COULEURS_REPLI.get(mm.group(1), "128,128,128") + "," + str(int(mm.group(2)) / 100) + ")"
+    simple = re.sub(r"color-mix\(in srgb,\s*var\((--[\w-]+)\)\s*(\d+)%,[^)]*\)", rgba, decl)
+    return simple + ";" + decl
+css = re.sub(r"[\w-]+:[^;{}]*color-mix\([^;{}]*", repli_mix, css)
 vendor = (RACINE / "vendor" / "html-to-image.js").read_text(encoding="utf-8")
 vendor = re.sub(r"//# sourceMappingURL=.*", "", vendor)
 

@@ -7,6 +7,10 @@
    3. reconnaissance vocale du navigateur (Chrome, Edge…).
    ===================================================================== */
 const DICT = { mode: null, cap: null, rec: null, base: "", cible: null };
+// Sur Android, chaque relance de la reconnaissance peut rouvrir la fenêtre de dictée de Google,
+// qui bloque l'écran : on n'y relance donc jamais automatiquement (une phrase par appui),
+// sauf si l'appli fournit une reconnaissance native sans fenêtre (CFG.ecouterContinu: true).
+const relanceAuto = () => CFG.ecouterContinu === true || (CFG.ecouterContinu !== false && !/Android/i.test(navigator.userAgent));
 
 async function dicteePreparer() {
   DICT.cap = await capacite("dictation", 4000);
@@ -33,6 +37,9 @@ const cibleEcoute = () => ({ partiel: () => {}, final: t => { t = String(t || ""
 function dicteeBasculer(mode) {
   if (DICT.mode === mode) return dicteeArreter();
   if (DICT.mode) dicteeArreter();
+  if (mode === "ecoute" && !relanceAuto() && !DICT.cap) {
+    toast("Écoute continue indisponible sur ce téléphone : touche « Dicter » pour chaque note."); rendre(); return;
+  }
   DICT.mode = mode; DICT.cible = mode === "dictee" ? cibleDictee() : cibleEcoute();
   const msg = t => { if (q("#msg")) q("#msg").textContent = t; };
   const echec = t => { DICT.mode = null; DICT.cible = null; msg(t); toast(t); rendre(); };
@@ -40,9 +47,19 @@ function dicteeBasculer(mode) {
   if (typeof CFG.ecouter === "function") {
     DICT.moteur = "natif";
     (async () => {
+      let echecs = 0;
       while (DICT.mode === mode) {
-        try { const t = await CFG.ecouter(); if (DICT.mode !== mode) break; DICT.cible.final(t); }
-        catch (e) { if (/permission|refus|not-allowed|denied/i.test(String(e && e.message))) { echec("Autorise le micro pour cette appli dans les réglages."); return; } await attendre(400); }
+        try {
+          const t = await CFG.ecouter(p => { if (DICT.mode === mode && DICT.cible) DICT.cible.partiel(p); });
+          if (DICT.mode !== mode) break;
+          echecs = 0; DICT.cible.final(t);
+        } catch (e) {
+          if (/permission|refus|not-allowed|denied/i.test(String(e && e.message))) { echec("Autorise le micro pour cette appli dans les réglages."); return; }
+          echecs++;
+        }
+        // une seule phrase par appui sans relance automatique ; jamais plus de 2 échecs d'affilée
+        if (!relanceAuto() || echecs >= 2 || document.hidden) { if (DICT.mode === mode) dicteeArreter(); break; }
+        await attendre(300);
       }
     })();
   } else if (DICT.cap) {
@@ -51,7 +68,7 @@ function dicteeBasculer(mode) {
   } else {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) { echec("Dictée indisponible ici : touche le cadre puis le micro de ton clavier."); if (mode === "dictee") q("#saisie").focus(); return; }
-    DICT.moteur = "web";
+    DICT.moteur = "web"; DICT.echecs = 0;
     const lancer = () => {
       if (DICT.mode !== mode) return;
       const r = new SR(); DICT.rec = r; r.lang = CFG.langue; r.continuous = true; r.interimResults = true;
@@ -64,8 +81,14 @@ function dicteeBasculer(mode) {
         }
         if (partiel) DICT.cible.partiel(partiel);
       };
-      r.onerror = e => { if (e.error === "not-allowed" || e.error === "service-not-allowed") echec("Micro bloqué ici : touche le cadre puis le micro de ton clavier."); };
-      r.onend = () => { if (DICT.mode === mode) setTimeout(lancer, 250); };
+      r.onerror = e => { if (e.error === "not-allowed" || e.error === "service-not-allowed") echec("Micro bloqué ici : touche le cadre puis le micro de ton clavier."); else DICT.echecs = (DICT.echecs || 0) + 1; };
+      r.onresult = (f => function (e) { DICT.echecs = 0; return f.call(this, e); })(r.onresult);
+      r.onend = () => {
+        if (DICT.mode !== mode) return;
+        // sur Android, pas de relance : elle rouvrirait la fenêtre de dictée de Google
+        if (!relanceAuto() || (DICT.echecs || 0) >= 2 || document.hidden) { dicteeArreter(); return; }
+        setTimeout(lancer, 250);
+      };
       try { r.start(); } catch (e) { echec("Le micro n'a pas pu démarrer."); }
     };
     lancer();
