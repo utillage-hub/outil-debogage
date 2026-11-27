@@ -43,6 +43,8 @@ for p in fichiers:
         morceaux.append(f"\n/* ===== {p.name} ===== */\n" + txt)
 
 js = "".join(morceaux).replace("__VERSION__", version)
+# Garde-fou : le fichier est souvent collé dans une balise script ; une balise de fin le couperait
+js = js.replace("</script", "<\\/script").replace("</SCRIPT", "<\\/SCRIPT")
 sortie = RACINE / "dist" / "debogage.js"
 sortie.parent.mkdir(exist_ok=True)
 sortie.write_text(js, encoding="utf-8")

@@ -2382,7 +2382,8 @@ const API = {
   definirVersion: v => { CFG.version = String(v || ""); rendre(); }
 };
 window.Debogage = API;
-// Démarrage automatique : <script src="debogage.js" data-projet="mon-appli" data-version="1.2"><\/script>
+// Démarrage automatique : balise script avec src="debogage.js" data-projet="mon-appli" data-version="1.2"
+// (ce fichier ne doit contenir aucune balise de fin de script : il est souvent collé tel quel dans une page)
 (() => {
   const s = document.currentScript;
   if (s && s.dataset && (s.dataset.projet || s.hasAttribute("data-auto"))) init({ projet: s.dataset.projet || "", version: s.dataset.version || "", bulle: s.dataset.bulle !== "non" });
