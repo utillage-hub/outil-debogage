@@ -66,6 +66,7 @@ function appliquerInterface() {
   q("#stMasques").textContent = IF.masques.length ? IF.masques.map(m => `[data-masquable="${m}"]`).join(",") + "{display:none!important}" : "";
   const z = q("#zoneFerm"); z.dataset.style = IF.fermeture; z.innerHTML = zoneHTML(IF.fermeture);
   q("#bulle").dataset.taille = IF.tailleBulle;
+  try { replacerBulle(); } catch (e) {}
   appliquerTheme();
   rendre();
 }
@@ -219,6 +220,7 @@ function rendreInterface() {
     </div>
     <div class="sec"><h3>Bulle</h3>
       <div class="ligne"><span><b>Taille</b></span><span class="segment" role="radiogroup" aria-label="Taille de la bulle">${[["petite", "Petite"], ["normale", "Normale"], ["grande", "Grande"]].map(([k, t]) => `<button type="button" role="radio" aria-checked="${IF.tailleBulle === k}" data-i="taille" data-v="${k}">${t}</button>`).join("")}</span></div>
+      <div class="ligne"><span><b>Rangée au bord</b><small>À moitié contre le bord de l'écran, pour ne rien cacher de l'appli.</small></span><span class="segment" role="radiogroup" aria-label="Ranger la bulle au bord">${[["oui", "Oui"], ["non", "Non"]].map(([k, t]) => `<button type="button" role="radio" aria-checked="${(IF.rangerBord !== false) === (k === "oui")}" data-i="bord" data-v="${k}">${t}</button>`).join("")}</span></div>
     </div>
     <div class="sec"><h3>Fenêtres des outils</h3>
       <small>Chaque fenêtre (Capture, Élément, Texte, Mesure) se déplace par sa poignée ⠿ ou par son fond, et retient sa place. Double-toucher la poignée la remet à sa place d'origine.</small>
@@ -234,6 +236,7 @@ function rendreInterface() {
     else if (k === "outil") placerOutil(b.dataset.id, b.dataset.v);
     else if (k === "reafficher") { reafficher(b.dataset.v); toast("Réaffiché."); }
     else if (k === "taille") { IF.tailleBulle = b.dataset.v; sauverInterface(); }
+    else if (k === "bord") { IF.rangerBord = b.dataset.v === "oui"; sauverInterface(); }
     else if (k === "couleurs") { IF.couleurs = b.dataset.v; sauverInterface(); }
     else if (k === "fenetres") { FEN.ecrire({}); toast("Fenêtres remises à leur place."); rendreInterface(); }
     else if (k === "reinit") { if (!b.dataset.c) { b.dataset.c = 1; b.textContent = "Confirmer : tout remettre comme au départ ?"; return; } Object.assign(IF, INTERFACE_DEFAUT()); FEN.ecrire({}); sauverInterface(); toast("Interface d'origine rétablie."); }

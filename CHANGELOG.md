@@ -1,5 +1,10 @@
 # Versions
 
+## 1.2.0
+- **Bulle rangée au bord** (par défaut) : un peu plus de la moitié de la bulle dépasse du bord de l'écran, l'icône et le compteur restent dans la partie visible. Elle ne cache plus les montants, les touches du pavé ni les boutons placés à droite dans l'appli testée (relevé dans Mes comptes à 320 px).
+- Après un déplacement, la bulle se range contre le bord le plus proche (gauche ou droite) à la hauteur choisie ; sa place est retenue.
+- Onglet Interface › Bulle : réglage « Rangée au bord » (Oui / Non) pour revenir à la bulle libre.
+
 ## 1.1.0
 - **Sélection des notes** : « ☑ Sélectionner » dans la liste, puis copier pour Claude, ZIP ou export pour le tableau de bord ; raccourcis Tout / Non copiées / Aucune.
 - **Copie suivie** : chaque note retient quand elle a été copiée pour Claude (« ⧉ copiée », ×2…) ou exportée (« ⬇ exportée ») ; filtre « Non copiées » et bouton « Copier les non copiées ».

@@ -236,6 +236,12 @@ textarea:focus, input[type=text]:focus { border-color: var(--acc); outline: none
 /* Taille de la bulle */
 .bulle[data-taille="petite"] { width: 44px; height: 44px; } .bulle[data-taille="petite"] svg { width: 22px; height: 22px; }
 .bulle[data-taille="grande"] { width: 68px; height: 68px; } .bulle[data-taille="grande"] svg { width: 34px; height: 34px; }
+/* Bulle rangée au bord : l'icône et le compteur se placent dans la partie visible */
+.bulle[data-range="d"] svg { transform: translateX(calc(-1 * var(--decal, 12px))); }
+.bulle[data-range="g"] svg { transform: translateX(var(--decal, 12px)); }
+.bulle[data-range="d"] .compte { right: auto; left: -5px; }
+.bulle[data-range] .etat { left: 28%; }
+.bulle[data-range="d"] .etat { left: 28%; } .bulle[data-range="g"] .etat { left: 72%; }
 
 /* ---------- Déplacer les outils ---------- */
 .zoneMasquer { position: absolute; left: 8px; right: 8px; top: 6px; height: 54px; z-index: 3; background: var(--fond); border: 2px dashed var(--err); color: var(--err); border-radius: 12px; min-height: 48px; display: grid; place-items: center; font-weight: 600; font-size: 14px; transition: background .15s; }

@@ -27,6 +27,7 @@ const INTERFACE_DEFAUT = () => ({
   outils: { barre: OUTILS_ORDRE.slice(), pied: [], masques: [] },
   masques: [],                                              // autres éléments masqués
   tailleBulle: "normale",
+  rangerBord: true,                                         // bulle rangée à moitié contre le bord de l'écran
   couleurs: "appli"                                         // appli | neutre | clair | sombre
 });
 const IF = INTERFACE_DEFAUT();
@@ -132,13 +133,31 @@ function rendreBulle() {
   b.classList.toggle("rec", !!DICT.mode);
   b.querySelector(".etat").textContent = DICT.mode === "ecoute" ? "ÉCOUTE" : DICT.mode ? "REC" : "";
 }
+let replacerBulle = () => {};
 function brancherBulle() {
   const b = q("#bulle"), vague = q("#zoneFerm");
   const xy = local.lire("bulleXY", null);
-  const placer = (x, y) => { const t = b.offsetWidth || 56; b.style.left = borne(x, 4, innerWidth - t - 4) + "px"; b.style.top = borne(y, 4, innerHeight - t - 4) + "px"; b.style.right = "auto"; };
-  if (xy) placer(xy.x, xy.y);
-  else requestAnimationFrame(() => { if (!b.style.left && b.offsetWidth) placer(innerWidth - b.offsetWidth - 12, Math.round(innerHeight * 0.58)); });
-  addEventListener("resize", () => { if (b.style.left) placer(parseFloat(b.style.left), parseFloat(b.style.top)); });
+  const placer = (x, y) => { delete b.dataset.range; const t = b.offsetWidth || 56; b.style.left = borne(x, 4, innerWidth - t - 4) + "px"; b.style.top = borne(y, 4, innerHeight - t - 4) + "px"; b.style.right = "auto"; };
+  // Rangée au bord : un peu plus de la moitié dépasse de l'écran, l'icône se décale vers la partie visible.
+  // Elle ne cache plus le contenu de l'appli (montants, boutons à droite).
+  const ranger = (y, cote) => {
+    const t = b.offsetWidth || 56, vis = Math.round(t * 0.56);
+    b.style.top = borne(y, 4, innerHeight - t - 4) + "px"; b.style.right = "auto";
+    b.style.left = (cote === "g" ? vis - t : innerWidth - vis) + "px";
+    b.style.setProperty("--decal", Math.round((t - vis) / 2) + "px"); b.dataset.range = cote;
+  };
+  const poser = (x, y) => { if (IF.rangerBord !== false) { const t = b.offsetWidth || 56; ranger(y, x + t / 2 < innerWidth / 2 ? "g" : "d"); } else placer(x, y); };
+  const depart = () => {
+    if (!b.offsetWidth) return false;
+    const t = b.offsetWidth, y0 = Math.round(innerHeight * 0.58);
+    if (xy && xy.cote) { if (IF.rangerBord !== false) ranger(xy.y, xy.cote); else placer(xy.cote === "g" ? 4 : innerWidth - t - 12, xy.y); }
+    else if (xy) poser(xy.x, xy.y);
+    else poser(innerWidth - t - 12, y0);
+    return true;
+  };
+  if (!depart()) requestAnimationFrame(() => { if (!b.style.left) depart(); });
+  replacerBulle = () => { if (!b.style.left) return; const r = b.getBoundingClientRect(); poser(r.left, parseFloat(b.style.top)); };
+  addEventListener("resize", () => { if (!b.style.left) return; if (b.dataset.range) ranger(parseFloat(b.style.top), b.dataset.range); else placer(parseFloat(b.style.left), parseFloat(b.style.top)); });
   let g = null;
   const surVague = (x, y) => estChaud(IF.fermeture, x, y);
   b.addEventListener("pointerdown", e => {
@@ -169,7 +188,10 @@ function brancherBulle() {
     if (surVague(e.clientX, e.clientY)) {
       b.style.left = b.style.top = b.style.right = ""; local.ecrire("bulleXY", null); fermerPanneau(); afficherBulle(false);
       toast("Bulle masquée.", { libelle: "Annuler", faire: () => afficherBulle(true) });
-    } else local.ecrire("bulleXY", { x: parseFloat(b.style.left), y: parseFloat(b.style.top) });
+    } else {
+      poser(parseFloat(b.style.left), parseFloat(b.style.top));
+      local.ecrire("bulleXY", b.dataset.range ? { cote: b.dataset.range, y: parseFloat(b.style.top) } : { x: parseFloat(b.style.left), y: parseFloat(b.style.top) });
+    }
   };
   b.addEventListener("pointerup", fin); b.addEventListener("pointercancel", fin);
   b.addEventListener("click", e => { e.preventDefault(); if (Date.now() - dernierTap > 600) basculerPanneau(); });
