@@ -288,6 +288,35 @@ with sync_playwright() as p:
     verif("indisponible" in ombre(page, "#toast").inner_text() and page.evaluate("window.__demarrages") == 1, "Android : l'écoute continue ne lance pas de boucle")
     ctx.close()
 
+    # bulle : se pose n'importe où, y reste, même avec l'ancien réglage de la 1.2.0
+    print("\n== déplacement de la bulle ==")
+    for ancien in (False, True):
+        ctx = nav.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True); page = ctx.new_page()
+        if ancien: page.add_init_script("if(!sessionStorage.x){sessionStorage.x=1;localStorage.setItem('debogage:interface',JSON.stringify({rangerBord:true,fermeture:'vague'}));}")
+        page.goto(PAGE); page.wait_for_timeout(500); cdp = ctx.new_cdp_session(page)
+        def ou(): r = ombre(page, ".bulle").bounding_box(); return round(r["x"] + r["width"] / 2), round(r["y"] + r["height"] / 2)
+        def glisser(x, y):
+            x0, y0 = ou()
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x0, "y": y0}]})
+            for i in range(1, 11): cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x0 + (x - x0) * i / 10, "y": y0 + (y - y0) * i / 10}]})
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []}); page.wait_for_timeout(250)
+        pres = lambda p, x, y: abs(p[0] - x) <= 3 and abs(p[1] - y) <= 3
+        nom = "ancien réglage enregistré" if ancien else "première ouverture"
+        for x, y in ((195, 300), (90, 500), (300, 120)):
+            glisser(x, y); verif(pres(ou(), x, y), f"{nom} : posée en {x},{y}, elle y reste {ou()}")
+        page.reload(); page.wait_for_timeout(500); verif(pres(ou(), 300, 120), f"{nom} : même place après rechargement {ou()}")
+        glisser(195, 600); page.set_viewport_size({"width": 390, "height": 420}); page.wait_for_timeout(200)
+        verif(ou()[1] < 420, f"{nom} : visible quand le clavier réduit l'écran {ou()}")
+        page.set_viewport_size({"width": 390, "height": 844}); page.wait_for_timeout(200)
+        verif(pres(ou(), 195, 600), f"{nom} : reprend sa place ensuite {ou()}")
+        page.evaluate("Debogage.ouvrir('interface')"); page.wait_for_timeout(300)
+        b = ombre(page, '[data-i="bord"][data-v="oui"]')
+        if b.count():
+            b.evaluate("e=>e.click()"); page.wait_for_timeout(200); verif(ou()[0] < 10 or ou()[0] > 380, f"{nom} : « Rangée au bord » marche encore sur demande {ou()}")
+            ombre(page, '[data-i="bord"][data-v="non"]').evaluate("e=>e.click()"); page.wait_for_timeout(200); verif(pres(ou(), 195, 600), f"{nom} : puis redevient libre {ou()}")
+        else: verif(False, "réglage « Rangée au bord » introuvable")
+        ctx.close()
+
     # tableau de bord : import du ZIP du téléphone
     print("\n== tableau de bord ==")
     ctx = nav.new_context(viewport={"width": 1440, "height": 900}, accept_downloads=True); page = ctx.new_page(); journal = []

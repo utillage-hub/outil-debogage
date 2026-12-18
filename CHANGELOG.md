@@ -1,5 +1,10 @@
 # Versions
 
+## 1.3.0
+- **La bulle se pose de nouveau n'importe où sur l'écran** et y reste. Depuis la 1.2.0, elle était ramenée d'office contre le bord gauche ou droit. L'ancien réglage, enregistré sans avoir été choisi, est ignoré : rien à changer sur les téléphones.
+- Le rangement au bord reste possible, sur demande : onglet Interface › Bulle › « Rangée au bord ».
+- Quand le clavier s'ouvre ou que l'écran tourne, la bulle reste visible, puis retrouve la place où elle avait été posée.
+
 ## 1.2.0
 - **Bulle rangée au bord** (par défaut) : un peu plus de la moitié de la bulle dépasse du bord de l'écran, l'icône et le compteur restent dans la partie visible. Elle ne cache plus les montants, les touches du pavé ni les boutons placés à droite dans l'appli testée (relevé dans Mes comptes à 320 px).
 - Après un déplacement, la bulle se range contre le bord le plus proche (gauche ou droite) à la hauteur choisie ; sa place est retenue.

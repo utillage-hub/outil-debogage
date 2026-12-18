@@ -27,7 +27,7 @@ const INTERFACE_DEFAUT = () => ({
   outils: { barre: OUTILS_ORDRE.slice(), pied: [], masques: [] },
   masques: [],                                              // autres éléments masqués
   tailleBulle: "normale",
-  rangerBord: true,                                         // bulle rangée à moitié contre le bord de l'écran
+  bulleAuBord: false,                                       // false : la bulle reste où on la pose ; true : rangée contre le bord
   couleurs: "appli"                                         // appli | neutre | clair | sombre
 });
 const IF = INTERFACE_DEFAUT();
@@ -35,6 +35,9 @@ function chargerInterface() {
   let v = null; try { v = JSON.parse(localStorage.getItem("debogage:interface") || "null"); } catch (e) {}
   if (!v) return;
   Object.assign(IF, v, { fenetre: Object.assign(INTERFACE_DEFAUT().fenetre, v.fenetre || {}), outils: Object.assign(INTERFACE_DEFAUT().outils, v.outils || {}) });
+  // 1.2.0 rangeait la bulle au bord d'office et enregistrait ce choix avec les autres réglages, sans que
+  // personne l'ait demandé : l'ancien réglage est ignoré, la bulle redevient libre partout.
+  delete IF.rangerBord;
   // un outil ajouté dans une nouvelle version apparaît dans la barre
   const connus = new Set([].concat(IF.outils.barre, IF.outils.pied, IF.outils.masques));
   OUTILS_ORDRE.forEach(o => { if (!connus.has(o)) IF.outils.barre.push(o); });
@@ -137,6 +140,9 @@ let replacerBulle = () => {};
 function brancherBulle() {
   const b = q("#bulle"), vague = q("#zoneFerm");
   const xy = local.lire("bulleXY", null);
+  // Place choisie par l'utilisateur. Le clavier ou une rotation réduit l'écran : la bulle est ramenée dans
+  // la partie visible, puis retrouve cette place quand l'écran reprend sa taille.
+  let voulu = null;
   const placer = (x, y) => { delete b.dataset.range; const t = b.offsetWidth || 56; b.style.left = borne(x, 4, innerWidth - t - 4) + "px"; b.style.top = borne(y, 4, innerHeight - t - 4) + "px"; b.style.right = "auto"; };
   // Rangée au bord : un peu plus de la moitié dépasse de l'écran, l'icône se décale vers la partie visible.
   // Elle ne cache plus le contenu de l'appli (montants, boutons à droite).
@@ -146,18 +152,18 @@ function brancherBulle() {
     b.style.left = (cote === "g" ? vis - t : innerWidth - vis) + "px";
     b.style.setProperty("--decal", Math.round((t - vis) / 2) + "px"); b.dataset.range = cote;
   };
-  const poser = (x, y) => { if (IF.rangerBord !== false) { const t = b.offsetWidth || 56; ranger(y, x + t / 2 < innerWidth / 2 ? "g" : "d"); } else placer(x, y); };
+  const poser = (x, y) => { voulu = { x, y }; if (IF.bulleAuBord) { const t = b.offsetWidth || 56; ranger(y, x + t / 2 < innerWidth / 2 ? "g" : "d"); } else placer(x, y); };
   const depart = () => {
     if (!b.offsetWidth) return false;
     const t = b.offsetWidth, y0 = Math.round(innerHeight * 0.58);
-    if (xy && xy.cote) { if (IF.rangerBord !== false) ranger(xy.y, xy.cote); else placer(xy.cote === "g" ? 4 : innerWidth - t - 12, xy.y); }
+    if (xy && xy.cote) poser(xy.cote === "g" ? 12 : innerWidth - t - 12, xy.y);   // place enregistrée au bord
     else if (xy) poser(xy.x, xy.y);
     else poser(innerWidth - t - 12, y0);
     return true;
   };
   if (!depart()) requestAnimationFrame(() => { if (!b.style.left) depart(); });
-  replacerBulle = () => { if (!b.style.left) return; const r = b.getBoundingClientRect(); poser(r.left, parseFloat(b.style.top)); };
-  addEventListener("resize", () => { if (!b.style.left) return; if (b.dataset.range) ranger(parseFloat(b.style.top), b.dataset.range); else placer(parseFloat(b.style.left), parseFloat(b.style.top)); });
+  replacerBulle = () => { if (b.style.left && voulu) poser(voulu.x, voulu.y); };
+  addEventListener("resize", () => { if (!b.style.left) return; if (b.dataset.range) ranger(voulu ? voulu.y : parseFloat(b.style.top), b.dataset.range); else if (voulu) placer(voulu.x, voulu.y); });
   let g = null;
   const surVague = (x, y) => estChaud(IF.fermeture, x, y);
   b.addEventListener("pointerdown", e => {
@@ -186,7 +192,7 @@ function brancherBulle() {
     if (s.long) { dernierTap = Date.now(); return; }
     if (!s.bouge) { if (e.type !== "pointercancel") basculerPanneau(); return; }
     if (surVague(e.clientX, e.clientY)) {
-      b.style.left = b.style.top = b.style.right = ""; local.ecrire("bulleXY", null); fermerPanneau(); afficherBulle(false);
+      b.style.left = b.style.top = b.style.right = ""; voulu = null; local.ecrire("bulleXY", null); fermerPanneau(); afficherBulle(false);
       toast("Bulle masquée.", { libelle: "Annuler", faire: () => afficherBulle(true) });
     } else {
       poser(parseFloat(b.style.left), parseFloat(b.style.top));
