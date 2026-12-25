@@ -1,5 +1,10 @@
 # Versions
 
+## 1.3.2 — 26/12/2026
+- **Glisser la bulle sur la croix la ferme, sans jamais l'ouvrir.** Le téléphone envoyait encore un « click » après le
+  glissé : il rouvrait la fenêtre ou touchait « Annuler ». Il est ignoré, et le geste compte même s'il est interrompu.
+- La croix réagit dès que la bulle la touche, plus seulement le bout du doigt.
+
 ## 1.3.1
 - **La bulle se déplace même après un appui un peu long.** Garder le doigt une demi-seconde sur la bulle avant de la glisser lançait la dictée : la fenêtre de dictée du téléphone coupait le geste, et la place choisie n'était pas enregistrée (la bulle revenait dans son coin à l'ouverture suivante). Désormais l'appui long fait seulement grossir la bulle ; la dictée part au relâcher si le doigt n'a pas bougé, et un glissé après l'appui long déplace la bulle normalement.
 

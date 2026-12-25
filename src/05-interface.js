@@ -165,7 +165,12 @@ function brancherBulle() {
   replacerBulle = () => { if (b.style.left && voulu) poser(voulu.x, voulu.y); };
   addEventListener("resize", () => { if (!b.style.left) return; if (b.dataset.range) ranger(voulu ? voulu.y : parseFloat(b.style.top), b.dataset.range); else if (voulu) placer(voulu.x, voulu.y); });
   let g = null;
-  const surVague = (x, y) => estChaud(IF.fermeture, x, y);
+  // Fermer compte dès que le doigt OU la bulle est sur la croix : on vise avec la bulle, pas avec le bout du doigt.
+  const surVague = (x, y) => { const t = b.offsetWidth || 56; return estChaud(IF.fermeture, x, y) || estChaud(IF.fermeture, parseFloat(b.style.left) + t / 2, parseFloat(b.style.top) + t / 2); };
+  // Après un glissé, certains téléphones envoient encore un « click » : il rouvrait la fenêtre, touchait « Annuler »
+  // dans le message, ou un bouton de l'appli caché dessous. On l'avale pendant une demi-seconde.
+  let finGlisse = 0;
+  addEventListener("click", e => { if (Date.now() - finGlisse < 500) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
   b.addEventListener("pointerdown", e => {
     if (e.button > 0) return;
     const r = b.getBoundingClientRect();
@@ -179,7 +184,7 @@ function brancherBulle() {
     if (!g) return; const dx = e.clientX - g.x, dy = e.clientY - g.y;
     if (!g.bouge && Math.hypot(dx, dy) < 8) return;
     if (!g.bouge) { g.bouge = true; g.long = false; clearTimeout(g.timer); b.classList.remove("tenue"); b.classList.add("glisse"); vague.hidden = IF.fermeture === "aucune"; if (!estLarge()) fermerPanneau(); }
-    placer(g.l + dx, g.t + dy);
+    placer(g.l + dx, g.t + dy); g.dx = e.clientX; g.dy = e.clientY;
     const p = proximite(IF.fermeture, e.clientX, e.clientY);
     vague.classList.toggle("pres", p > 0); vague.style.setProperty("--p", String(p));
     vague.classList.toggle("chaud", surVague(e.clientX, e.clientY));
@@ -193,9 +198,11 @@ function brancherBulle() {
     b.classList.remove("glisse", "tenue"); vague.hidden = true; vague.classList.remove("pres", "chaud");
     if (s.long) { dernierTap = Date.now(); if (e.type !== "pointercancel") { ouvrirPanneau("note"); dicteeBasculer("dictee"); } return; }
     if (!s.bouge) { if (e.type !== "pointercancel") basculerPanneau(); return; }
-    if (surVague(e.clientX, e.clientY)) {
+    finGlisse = dernierTap = Date.now();
+    // geste annulé par le téléphone : sa position vaut 0, on garde la dernière connue
+    if (surVague(s.dx, s.dy)) {
       b.style.left = b.style.top = b.style.right = ""; voulu = null; local.ecrire("bulleXY", null); fermerPanneau(); afficherBulle(false);
-      toast("Bulle masquée.", { libelle: "Annuler", faire: () => afficherBulle(true) });
+      setTimeout(() => toast("Bulle masquée.", { libelle: "Annuler", faire: () => afficherBulle(true) }), 350);   // pas sous le doigt au moment du relâcher
     } else {
       poser(parseFloat(b.style.left), parseFloat(b.style.top));
       local.ecrire("bulleXY", b.dataset.range ? { cote: b.dataset.range, y: parseFloat(b.style.top) } : { x: parseFloat(b.style.left), y: parseFloat(b.style.top) });

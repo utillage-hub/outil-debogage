@@ -279,6 +279,15 @@ with sync_playwright() as p:
       b.dispatchEvent(new PointerEvent('pointerdown', o)); b.dispatchEvent(new PointerEvent('pointercancel', o)); b.click(); }""")
     page.wait_for_timeout(300)
     verif(ombre(page, "#pnl").is_visible(), "Android : la bulle s'ouvre même si le geste est annulé, sans l'avoir déplacée")
+    # glisser sur la croix : fermée, et le « click » de trop n'ouvre rien, même geste annulé
+    for typ in ("pointerup", "pointercancel"):
+        r = page.evaluate("""async typ => { const R = document.querySelector('[data-outil-debogage]').shadowRoot, b = R.querySelector('#bulle'); Debogage.fermer && Debogage.fermer(); R.querySelector('#pnl').hidden = true; Debogage.afficher();
+          const q = b.getBoundingClientRect(), x0 = q.left + 20, y0 = q.top + 20, ev = (t, x, y) => b.dispatchEvent(new PointerEvent(t, { bubbles: true, composed: true, cancelable: true, pointerId: 7, clientX: x, clientY: y }));
+          ev('pointerdown', x0, y0); for (let i = 1; i <= 10; i++) ev('pointermove', x0 + (innerWidth / 2 - x0) * i / 10, y0 + (innerHeight - 106 - y0) * i / 10);
+          if (typ === 'pointercancel') ev(typ, 0, 0); else ev(typ, innerWidth / 2, innerHeight - 106);
+          b.click(); await new Promise(f => setTimeout(f, 700)); const o = [b.hidden, R.querySelector('#pnl').hidden]; Debogage.afficher(); return o; }""", typ)
+        verif(r == [True, True], f"croix ({typ}) : bulle fermée, fenêtre pas ouverte {r}")
+    page.evaluate("Debogage.ouvrir('note')"); page.wait_for_timeout(200)
     ombre(page, '[data-outil="dicter"]').first.tap(); page.wait_for_timeout(1200)
     verif(page.evaluate("window.__demarrages") == 1, f"Android : une seule écoute par appui, pas de relance ({page.evaluate('window.__demarrages')} démarrage)")
     verif("bonjour" in ombre(page, "#saisie").input_value(), "Android : le texte dicté arrive dans la note")
