@@ -305,6 +305,13 @@ with sync_playwright() as p:
         for x, y in ((195, 300), (90, 500), (300, 120)):
             glisser(x, y); verif(pres(ou(), x, y), f"{nom} : posée en {x},{y}, elle y reste {ou()}")
         page.reload(); page.wait_for_timeout(500); verif(pres(ou(), 300, 120), f"{nom} : même place après rechargement {ou()}")
+        # doigt gardé 0,7 s sur la bulle avant de la glisser (geste naturel) : elle se déplace, pas de dictée, place retenue
+        x0, y0 = ou(); cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x0, "y": y0}]}); page.wait_for_timeout(700)
+        for i in range(1, 11): cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x0 + (150 - x0) * i / 10, "y": y0 + (420 - y0) * i / 10}]})
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []}); page.wait_for_timeout(250)
+        verif(pres(ou(), 150, 420) and ombre(page, "#pnl").is_hidden(), f"{nom} : appui long puis glissé, la bulle se pose sans lancer la dictée {ou()}")
+        page.reload(); page.wait_for_timeout(500); verif(pres(ou(), 150, 420), f"{nom} : et elle garde cette place après rechargement {ou()}")
+        glisser(300, 120)
         glisser(195, 600); page.set_viewport_size({"width": 390, "height": 420}); page.wait_for_timeout(200)
         verif(ou()[1] < 420, f"{nom} : visible quand le clavier réduit l'écran {ou()}")
         page.set_viewport_size({"width": 390, "height": 844}); page.wait_for_timeout(200)

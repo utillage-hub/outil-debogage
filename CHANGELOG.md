@@ -1,5 +1,8 @@
 # Versions
 
+## 1.3.1
+- **La bulle se déplace même après un appui un peu long.** Garder le doigt une demi-seconde sur la bulle avant de la glisser lançait la dictée : la fenêtre de dictée du téléphone coupait le geste, et la place choisie n'était pas enregistrée (la bulle revenait dans son coin à l'ouverture suivante). Désormais l'appui long fait seulement grossir la bulle ; la dictée part au relâcher si le doigt n'a pas bougé, et un glissé après l'appui long déplace la bulle normalement.
+
 ## 1.3.0
 - **La bulle se pose de nouveau n'importe où sur l'écran** et y reste. Depuis la 1.2.0, elle était ramenée d'office contre le bord gauche ou droit. L'ancien réglage, enregistré sans avoir été choisi, est ignoré : rien à changer sur les téléphones.
 - Le rangement au bord reste possible, sur demande : onglet Interface › Bulle › « Rangée au bord ».

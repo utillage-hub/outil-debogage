@@ -43,6 +43,7 @@ small, .doux { color: var(--doux); font-size: 13px; }
 .bulle .etat { position: absolute; bottom: -8px; left: 50%; transform: translateX(-50%); background: var(--err); color: #fff; font: 800 10px/16px system-ui, sans-serif; letter-spacing: .06em; padding: 0 6px; border-radius: 8px; white-space: nowrap; }
 .bulle .etat:empty { display: none; }
 .bulle.rec { color: #fff; background: #B3261E; box-shadow: 0 0 0 2px #FF8A80, 0 8px 24px rgba(0,0,0,.35); animation: pulse 1.6s ease-in-out infinite; }
+.bulle.tenue { transform: scale(1.12); box-shadow: 0 0 0 4px var(--acc), 0 8px 24px rgba(0,0,0,.35); }
 .bulle.glisse { transform: scale(1.1); box-shadow: 0 16px 34px rgba(0,0,0,.5), 0 0 0 2px var(--acc); }
 @keyframes pulse { 50% { box-shadow: 0 0 0 8px rgba(255,112,112,.25), 0 8px 24px rgba(0,0,0,.35); } }
 

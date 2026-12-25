@@ -171,12 +171,14 @@ function brancherBulle() {
     const r = b.getBoundingClientRect();
     g = { x: e.clientX, y: e.clientY, l: r.left, t: r.top, bouge: false, long: false };
     try { b.setPointerCapture(e.pointerId); } catch (er) {}
-    g.timer = setTimeout(() => { if (g && !g.bouge) { g.long = true; try { navigator.vibrate && navigator.vibrate(18); } catch (er) {} ouvrirPanneau("note"); dicteeBasculer("dictee"); } }, 550);
+    // Appui long : la dictée ne part qu'au relâcher, si le doigt n'a pas bougé. Lancée tout de suite, la fenêtre
+    // de dictée du téléphone coupait le geste et la bulle glissée après un appui un peu long n'était pas enregistrée.
+    g.timer = setTimeout(() => { if (g && !g.bouge) { g.long = true; b.classList.add("tenue"); try { navigator.vibrate && navigator.vibrate(18); } catch (er) {} } }, 550);
   });
   b.addEventListener("pointermove", e => {
     if (!g) return; const dx = e.clientX - g.x, dy = e.clientY - g.y;
     if (!g.bouge && Math.hypot(dx, dy) < 8) return;
-    if (!g.bouge) { g.bouge = true; clearTimeout(g.timer); b.classList.add("glisse"); vague.hidden = IF.fermeture === "aucune"; if (!estLarge()) fermerPanneau(); }
+    if (!g.bouge) { g.bouge = true; g.long = false; clearTimeout(g.timer); b.classList.remove("tenue"); b.classList.add("glisse"); vague.hidden = IF.fermeture === "aucune"; if (!estLarge()) fermerPanneau(); }
     placer(g.l + dx, g.t + dy);
     const p = proximite(IF.fermeture, e.clientX, e.clientY);
     vague.classList.toggle("pres", p > 0); vague.style.setProperty("--p", String(p));
@@ -188,8 +190,8 @@ function brancherBulle() {
   const basculerPanneau = () => { dernierTap = Date.now(); if (q("#pnl").hidden) ouvrirPanneau("note"); else fermerPanneau(); };
   const fin = e => {
     if (!g) return; const s = g; g = null; clearTimeout(s.timer);
-    b.classList.remove("glisse"); vague.hidden = true; vague.classList.remove("pres", "chaud");
-    if (s.long) { dernierTap = Date.now(); return; }
+    b.classList.remove("glisse", "tenue"); vague.hidden = true; vague.classList.remove("pres", "chaud");
+    if (s.long) { dernierTap = Date.now(); if (e.type !== "pointercancel") { ouvrirPanneau("note"); dicteeBasculer("dictee"); } return; }
     if (!s.bouge) { if (e.type !== "pointercancel") basculerPanneau(); return; }
     if (surVague(e.clientX, e.clientY)) {
       b.style.left = b.style.top = b.style.right = ""; voulu = null; local.ecrire("bulleXY", null); fermerPanneau(); afficherBulle(false);
